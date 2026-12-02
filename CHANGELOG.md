@@ -384,6 +384,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
   still reopens the newest.
 - The new tab dialog keeps no empty line under the run choice: the note on what waking does
   grows in for a program that has one and folds away for one that doesn't.
+- The find bar's field runs up to its count, which sits right after it, instead of leaving a
+  gap before a count sized for the longest message.
 
 ### Fixed
 

@@ -4,6 +4,7 @@
 // older match, shift+enter and down to the next newer one. Two toggles in
 // the field match case and read the query as a regex.
 
+use std::cell::Cell;
 use std::f32::consts::TAU;
 use std::time::Instant;
 
@@ -13,6 +14,7 @@ use alacritty_terminal::term::search::RegexSearch;
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::term::{BadPattern, FIND_LIMIT, FindMode, Found, Match, Screen, find_query_as};
 
@@ -24,19 +26,23 @@ use crate::ui::controls::{
 };
 use crate::ui::motion;
 use crate::ui::style::px;
-use crate::ui::style::{H_ICON_BUTTON, H_INPUT, ICON_SM, S2, S4, S8, S10, S12, Type, TypeExt};
+use crate::ui::style::{
+    H_ICON_BUTTON, H_INPUT, ICON_SM, S2, S4, S8, S10, S12, Type, TypeExt, small_width,
+};
 use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
 
-// The query field's width, its two toggles in it, and the counter's:
-// "Regex too complex", the longest it says, in the caption. With nothing
-// typed the field also takes the counter's room (find_widths). It gives up
-// width down to FIELD_MIN in a narrow pane (two side by side in a 1280 px
-// window), so the bar never runs past the pane's left edge.
+// The query field's width with its two toggles in it, and the most the
+// counter can take of the row beside it, S8 after the field included: "Too
+// long to search", the longest it says, in the caption. The field takes
+// whatever the counter leaves (count_room), so the count sits S8 after the
+// field with no gap before the step buttons. Together they give up width down to FIELD_MIN + COUNTER in
+// a narrow pane (two side by side in a 1280 px window), so the bar never
+// runs past the pane's left edge.
 const FIELD: f32 = 264.;
 const FIELD_MIN: f32 = 160.;
-const COUNTER: f32 = 132.;
+const COUNTER: f32 = 136.;
 
 // The shake when enter finds nothing, in seconds: how long it lasts, how
 // fast it dies down and one full swing, and how far it swings at most.
@@ -90,6 +96,11 @@ pub struct FindBar {
     moved: Option<usize>,
     // When enter last found nothing: the field shakes its head once.
     shake: Option<Instant>,
+    // The counter's room while something is typed (count_room): it grows
+    // to what the counter has said and gives none back until the query is
+    // cleared, so a count that grows and shrinks with output never moves
+    // the field's end, or the toggles in it, back and forth.
+    count_room: Cell<f32>,
     _changes: Subscription,
 }
 
@@ -135,6 +146,7 @@ impl TerminalView {
                 stale: false,
                 moved: Some(0),
                 shake: None,
+                count_room: Cell::new(0.),
                 _changes: changes,
             });
             self.refind(true, cx);
@@ -408,7 +420,8 @@ impl TerminalView {
         let (count, danger) =
             counter_text(typed, find.bad, find.mode, find.current, find.matches.len());
         let count_color = if danger { t.danger_text } else { t.text_muted };
-        let (field, counter) = find_widths(typed);
+        let room = count_room(find.count_room.get(), typed, &count, find.matches.len());
+        find.count_room.set(room);
         let mode = self.find_mode;
         let toggle = |id: &'static str, glyph, label: &'static str, key: &'static str, on| {
             field_toggle(id, glyph, label, on, &t)
@@ -473,44 +486,56 @@ impl TerminalView {
             .h(px(H_INPUT + 2. * S4))
             .p(px(S4))
             .child(
-                // A field like every other, with its edge and, focused, its
-                // one-pixel ring, which clears the bar's own edge 4 px away.
-                input_frame(&t, focused)
-                    .relative()
-                    .left(px(shake.unwrap_or(0.)))
-                    .w(px(field))
-                    .min_w(px(FIELD_MIN))
+                // The field and its count in one row of fixed width: the
+                // field takes all the count leaves, the count S8 after it.
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w(px(FIELD + COUNTER))
+                    .min_w(px(FIELD_MIN + COUNTER))
                     .flex_shrink(1.)
-                    .h(px(H_INPUT))
-                    .pl(px(S10))
-                    .pr(px(S2))
-                    .child(icon(IconName::Search.path(), ICON_SM, t.text_muted))
-                    .child(div().flex_1().min_w_0().child(bare_input(
-                        &find.input,
-                        "Find",
-                        Type::Body,
-                        Type::Body.metrics().1,
-                    )))
+                    .child(
+                        // A field like every other, with its edge and,
+                        // focused, its one-pixel ring, which clears the
+                        // bar's own edge 4 px away.
+                        input_frame(&t, focused)
+                            .relative()
+                            .left(px(shake.unwrap_or(0.)))
+                            .flex_1()
+                            .min_w(px(FIELD_MIN))
+                            .h(px(H_INPUT))
+                            .pl(px(S10))
+                            .pr(px(S2))
+                            .child(icon(IconName::Search.path(), ICON_SM, t.text_muted))
+                            .child(div().flex_1().min_w_0().child(bare_input(
+                                &find.input,
+                                "Find",
+                                Type::Body,
+                                Type::Body.metrics().1,
+                            )))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .gap(px(S2))
+                                    .child(case)
+                                    .child(regex),
+                            ),
+                    )
+                    // Set against the step buttons, which it counts for.
                     .child(
                         div()
-                            .flex()
                             .flex_none()
-                            .gap(px(S2))
-                            .child(case)
-                            .child(regex),
+                            .w(px(room + COUNTER_PAD))
+                            .when(room > 0., |el| el.ml(px(S8)))
+                            .pr(px(COUNTER_PAD))
+                            .whitespace_nowrap()
+                            .text_right()
+                            .typ(Type::Caption)
+                            .text_color(count_color)
+                            .child(count),
                     ),
-            )
-            // Set against the step buttons, which it counts for.
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(counter))
-                    .pr(px(COUNTER_PAD))
-                    .whitespace_nowrap()
-                    .text_right()
-                    .typ(Type::Caption)
-                    .text_color(count_color)
-                    .child(count),
             )
             .child(older)
             .child(newer)
@@ -636,16 +661,17 @@ fn counter_text(
     }
 }
 
-// The widths of the field and the counter, which always add up to the
-// same, so the bar's left edge stays put. With nothing typed the counter
-// says nothing and the field runs up to the step buttons. Once something
-// is typed the counter keeps room for the longest thing it can say,
-// whatever it says now, so a count that grows with output, or a toggle
-// that makes the query invalid, never moves the field or the toggle under
-// the pointer. Only typing the first character or deleting the last does.
-fn find_widths(typed: bool) -> (f32, f32) {
-    let counter = if typed { COUNTER } else { COUNTER_PAD };
-    (FIELD + COUNTER - counter, counter)
+// The counter's room: none with nothing typed, so the field runs up to the
+// step buttons. Typed, room for what it says now and for the widest count
+// of this many matches ("17 of 17", in digits of one width), and never less
+// than it had (`held`), so the field only moves when a count gains a digit
+// or the counter has something longer to say.
+fn count_room(held: f32, typed: bool, says: &str, len: usize) -> f32 {
+    if !typed {
+        return 0.;
+    }
+    let widest = count(Some(0), len.max(1));
+    held.max(small_width(says)).max(small_width(&widest)).ceil()
 }
 
 // "3 of 17", counted from the newest match, where find starts, so enter
@@ -726,7 +752,7 @@ mod tests {
         FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, bad_label, count, hits, moved_since,
         nearest, pushed, shake_offset, step,
     };
-    use crate::ui::style::{S4, small_width};
+    use crate::ui::style::{S8, small_width};
     use alacritty_terminal::index::Column;
     use kennel::term::{
         BadPattern, Colors, FindMode, Rgb, SCROLLBACK, Screen, find_query_as, search_query,
@@ -889,10 +915,10 @@ mod tests {
     }
 
     #[test]
-    fn the_field_runs_up_to_the_count_only_with_nothing_typed() {
-        use super::{COUNTER, COUNTER_PAD, FIELD, counter_text, find_widths};
-        // With nothing typed the counter is empty and the field reaches the
-        // step buttons.
+    fn the_count_sits_after_the_field_and_its_room_only_grows() {
+        use super::{COUNTER, COUNTER_PAD, count_room, counter_text};
+        // With nothing typed the counter is empty and takes no room, so the
+        // field reaches the step buttons.
         let mode = FindMode::default();
         assert_eq!(
             counter_text(false, None, mode, None, 0),
@@ -903,40 +929,44 @@ mod tests {
             counter_text(false, bad, mode, None, 0),
             (String::new(), false)
         );
-        assert_eq!(
-            find_widths(false),
-            (FIELD + COUNTER - COUNTER_PAD, COUNTER_PAD)
-        );
-        // Typed, the widths are the same whatever the counter says, so
-        // neither output nor a toggle moves the field.
-        assert_eq!(find_widths(true), (FIELD, COUNTER));
-        for typed in [false, true] {
-            let (field, counter) = find_widths(typed);
-            assert_eq!(field + counter, FIELD + COUNTER);
+        assert_eq!(count_room(80., false, "", 0), 0.);
+        // Typed, the room holds the widest count of that many matches, so
+        // stepping through them never moves the field.
+        let room = count_room(0., true, "1 of 17", 17);
+        assert!(room >= small_width("17 of 17"));
+        for i in 0..17 {
+            let (text, _) = counter_text(true, None, mode, Some(i), 17);
+            assert_eq!(count_room(room, true, &text, 17), room, "{text}");
         }
-        // And everything it can say once something is typed fits that room,
-        // with at least S4 between it and the field.
-        let fits = |text: &str| small_width(text) + COUNTER_PAD + S4 <= COUNTER;
+        // It grows for something longer and gives nothing back while the
+        // query stays.
+        let longer = count_room(room, true, "No matches", 0);
+        assert!(longer >= small_width("No matches"));
+        assert_eq!(count_room(longer, true, "1 of 2", 2), longer);
+        // Everything it can say fits beside the field at its full width,
+        // S8 after it, so the field never gets narrower than FIELD.
+        let fits =
+            |text: &str, len: usize| S8 + count_room(0., true, text, len) + COUNTER_PAD <= COUNTER;
         for len in [1, 9, 10, 99, 100, 999, FIND_LIMIT] {
             for i in 0..len {
                 let (text, danger) = counter_text(true, None, mode, Some(i), len);
                 assert!(!danger);
-                assert!(fits(&text), "{text}");
+                assert!(fits(&text, len), "{text}");
             }
-            assert!(fits(&counter_text(true, None, mode, None, len).0));
+            assert!(fits(&counter_text(true, None, mode, None, len).0, len));
         }
         assert_eq!(
             counter_text(true, None, mode, None, 0),
             ("No matches".to_string(), true)
         );
-        assert!(fits("No matches"));
+        assert!(fits("No matches", 0));
         for regex in [false, true] {
             let mode = FindMode { case: false, regex };
             for bad in [BadPattern::Invalid, BadPattern::TooComplex] {
                 let (text, danger) = counter_text(true, Some(bad), mode, Some(0), 4);
                 assert_eq!(text, bad_label(bad, mode));
                 assert!(!danger);
-                assert!(fits(&text), "{text}");
+                assert!(fits(&text, 4), "{text}");
             }
         }
     }
