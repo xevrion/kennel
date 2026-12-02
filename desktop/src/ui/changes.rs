@@ -126,7 +126,9 @@ impl Workspace {
         dirs: impl IntoIterator<Item = PathBuf>,
         cx: &mut Context<Workspace>,
     ) {
-        if !self.prefs.row_changes {
+        // The count shows only on a row's second line: with one line, git
+        // isn't run for it at all.
+        if !self.prefs.row_changes || !self.prefs.two_line_rows {
             return;
         }
         let agents: HashSet<&PathBuf> = (self.kennel.tabs.iter())
@@ -183,7 +185,20 @@ impl Workspace {
     pub(super) fn set_row_changes(&mut self, on: bool, cx: &mut Context<Workspace>) {
         self.prefs.row_changes = on;
         self.save_prefs();
-        if on {
+        self.changes_shown(cx);
+    }
+
+    // The second line on or off, which is where the count shows.
+    pub(super) fn set_two_line_rows(&mut self, on: bool, cx: &mut Context<Workspace>) {
+        self.prefs.two_line_rows = on;
+        self.save_prefs();
+        self.changes_shown(cx);
+    }
+
+    // Read every agent tab's folder once the count can show, and keep
+    // nothing while it can't.
+    pub(super) fn changes_shown(&mut self, cx: &mut Context<Workspace>) {
+        if self.prefs.row_changes && self.prefs.two_line_rows {
             let dirs: Vec<PathBuf> = self
                 .kennel
                 .tabs
@@ -315,6 +330,19 @@ mod tests {
         h.window.update(|_, _, _| {});
         h.window.draw();
         assert_eq!(label(&mut h, codex).as_deref(), Some("+1, 1 file"));
+        // Rows of one line have no place for the count, so git isn't run
+        // for it, and turning the second line back on reads it again.
+        h.window
+            .update(|this, _, cx| this.set_two_line_rows(false, cx));
+        h.window.update(|this, _, cx| this.tab_changes(id, cx));
+        h.window.update(|_, _, _| {});
+        assert_eq!(label(&mut h, claude), None);
+        assert!(h.read(|this, _, _| this.changes.reading.is_none()));
+        h.window
+            .update(|this, _, cx| this.set_two_line_rows(true, cx));
+        h.window.update(|_, _, _| {});
+        h.window.draw();
+        assert_eq!(label(&mut h, claude).as_deref(), Some("+1, 1 file"));
     }
 
     fn file(path: &str, added: Option<u64>, removed: Option<u64>, new: bool) -> Changed {

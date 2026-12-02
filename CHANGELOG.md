@@ -68,6 +68,21 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Changed
 
+- A new install's tab rows have two lines: under the name, the branch when it isn't main or
+  master, else the folder the tab works in, or its whole path from home when the folder's
+  name only repeats the sidebar folder's. A `desktop.json` that already says `two_line_rows`
+  keeps what it says, so rows stay one line until Settings › Tabs › “Show a second line on
+  tab rows” turns them to two.
+- A one-line row no longer ends in a dot when its folder has uncommitted changes, which sat
+  at the end of nearly every row and read as the tab being asleep. The count stays on the
+  second line where it fits, and with one line Git isn't run for it.
+- The pane header no longer shows the tab's memory beside its status; the path's tooltip
+  says it, as it did for less than 1 GB.
+- Folder headers in the sidebar are a step bolder and in the full text color even when all
+  their tabs sleep, with a little more room above one that follows a tab, so a long list of
+  folders scans by its headers. Folders in a run stay close.
+- A tab name cut short in the sidebar shows the folder the tab works in under the whole
+  name in its tooltip.
 - Each segmented choice is one `Tab` stop instead of one per segment, in settings, the
   sidebar's workspaces, the library, the usage days and the new tab dialog's run choice: `Left`
   and `Right` move along it, `Home` and `End` go to its ends, and `Space` or `Enter` picks.

@@ -347,11 +347,11 @@ marked "may improve"; keep it true.
   the pane is an `Island` on it with a 6 px gutter and 10 px corners.
   Sidebar (284 px): header with the wordmark, the count that leads with
   what most wants you (it opens the usage popover) and 16 px icons;
-  one-line rows 36 px tall with 14 px names, a mark only for working
+  one-line rows (the app's compact setting; it starts with two) 36 px
+  tall with 14 px names, a mark only for working
   (spinner) and waiting (amber ring, a warm wash on the row), a quiet
-  name for asleep, and at the end the timer, a dot for uncommitted
-  changes and the provider mark (a finished turn you haven't seen takes
-  its place as a pip); folder rows 32 px with the chevron in the status
+  name for asleep, and at the end the timer and the provider mark (a
+  finished turn you haven't seen takes its place as a pip); folder rows 32 px with the chevron in the status
   slot; footer with the "Jump to a tab" field and three icons. Pane
   header: the "folder / tab" trail, the path in mono, the state. Overlays
   (the picker, the usage popover, toasts, the asleep card) are layers

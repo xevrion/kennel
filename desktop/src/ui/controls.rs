@@ -2218,6 +2218,22 @@ pub fn action_tooltip_noted(
     }
 }
 
+// The same without a key: a tab's full name over the folder it works in.
+pub fn tooltip_noted(
+    text: impl Into<SharedString>,
+    note: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let (text, note) = (text.into(), note.into());
+    move |window, cx| {
+        let tip = Tip {
+            text: text.clone(),
+            keys: None,
+            note: Some(note.clone()),
+        };
+        tip_view(tip, window, cx)
+    }
+}
+
 fn looked_up_tooltip(
     text: impl Into<SharedString>,
     id: &'static str,

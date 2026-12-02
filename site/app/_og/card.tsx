@@ -127,12 +127,12 @@ function Glyph({ agent, color }: { agent: Agent; color: string }) {
 
 // The hero's tabs as the page first shows them, with "hero copy" at the
 // moment it asks which headline to use.
-type Row = { name: string; status: Status; agent: Agent; when?: string; changes?: boolean; selected?: boolean };
+type Row = { name: string; status: Status; agent: Agent; when?: string; selected?: boolean };
 const SIDEBAR: { folder?: string; rows: Row[] }[] = [
   {
     folder: "api",
     rows: [
-      { name: "fix login 500", status: "working", agent: "claude", when: "4m", changes: true, selected: true },
+      { name: "fix login 500", status: "working", agent: "claude", when: "4m", selected: true },
       { name: "rate limiter", status: "asleep", agent: "codex" },
     ],
   },
@@ -188,9 +188,6 @@ function SidebarRow({ row, width }: { row: Row; width: number }) {
       </div>
       <span style={{ display: "flex", flex: 1 }}>{row.name}</span>
       {row.when ? <span style={{ color: C.muted, fontSize: 12.5, marginRight: 8 }}>{row.when}</span> : null}
-      {row.changes ? (
-        <div style={{ width: 4, height: 4, borderRadius: 4, background: C.muted, marginRight: 8 }} />
-      ) : null}
     </div>
   );
 }

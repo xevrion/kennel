@@ -654,7 +654,8 @@ commit once it lands and is tried on a real screen.
         says something (working, waiting, exited, unseen), folder names are
         bright with a quiet figure for a count, the sidebar's count leads
         with "2 waiting" or "3 working", and the pane header is a trail
-        "folder / tab" with no running dot and memory only from 1 GB
+        "folder / tab" with no running dot and memory only in the path's
+        tooltip (sidebar-five)
         (sc-sidebar). Still to look at on the screen: whether an empty
         status slot reads as aligned or as a hole, and an age on the
         second line, which would need the row to redraw as time passes.
@@ -1540,12 +1541,12 @@ commit once it lands and is tried on a real screen.
       settings row with five controls is too busy at 960 px, and whether the
       lane rows' buttons should show only on the chosen row.
 - [ ] **Native look, rows and the sidebar (ui-wp3)**: check on a real screen
-      (unit tested only; no window was opened). Sidebar tab rows are one line,
-      32 px (`H_TAB_ROW_ONE`), by default; `two_line_rows` in `desktop.json`
-      (Settings › Tabs › "Show a second line on tab rows") brings back the 48 px
-      rows. On one line the end of the row holds the runaway mark, "queued" or a
-      limit stop, "Braked", the uncommitted dot, the timer and the program's
-      mark (the share, note, "Cut off" and what a waiting agent asks are
+      (unit tested only; no window was opened). Sidebar tab rows are two lines
+      by default (sidebar-five); `two_line_rows: false` in `desktop.json`
+      (Settings › Tabs › "Show a second line on tab rows") makes them one line,
+      `H_TAB_ROW_ONE`. On one line the end of the row holds the runaway mark,
+      "queued" or a limit stop, "Braked", the timer and the program's
+      mark (no uncommitted count: git isn't run for it) (the share, note, "Cut off" and what a waiting agent asks are
       second-line only); the row keeps 50 px there for the sleep and close
       buttons, which swap in on hover (no gradient, nothing covers the name).
       The open row and every list's chosen row are `controls::lift` (selected

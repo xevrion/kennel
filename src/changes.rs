@@ -415,7 +415,7 @@ mod tests {
         fs::write(dir.join("a.txt"), "b\n").unwrap();
         let count = count(&dir, Duration::ZERO).unwrap();
         assert_eq!(count, Count::Uncounted);
-        // Not known to be dirty, so no dot; the row says it wasn't counted.
+        // Not known to be dirty; the row says it wasn't counted.
         assert!(!count.dirty());
         assert_eq!(count.label().unwrap(), "Not counted");
     }

@@ -26,7 +26,8 @@ import css from "./styles";
 
 // The pieces of the hero's window, drawn as the app draws them now
 // (desktop/src/ui: sidebar.rs, tab_row.rs, pane.rs, picker.rs, usage.rs,
-// toasts.rs): one-line rows 36 px tall with 14 px names, a status mark only
+// toasts.rs): rows as Settings › Tabs draws them with the second line
+// off, 36 px tall with 14 px names, a status mark only
 // when it says something, the pane as an island with its "folder / tab"
 // trail, and overlays as layers over a dimmed window.
 
@@ -156,8 +157,8 @@ type RowProps = {
 // A tab's row: one line. The status slot shows a mark only when it says
 // something (working, waiting on you); running and asleep leave it empty
 // and a sleeping tab's name goes quiet instead. The end of the line has
-// the timer, a dot for uncommitted changes, and the provider mark, whose
-// place a finished turn you haven't seen takes.
+// the timer, and the provider mark, whose place a finished turn you
+// haven't seen takes.
 export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
   { def, st, selected, indent, n, added, mixed, timer, tall, onHover, onLeave, onFocus, onClick },
   ref,
@@ -187,9 +188,6 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
           {def.name}
         </span>
         {timer && <span className="flex-none text-[12px] tabular-nums text-app-muted">{timer}</span>}
-        {def.changes && !asleep && (
-          <span aria-hidden title="Uncommitted changes" className="size-[5px] flex-none rounded-full bg-app-muted" />
-        )}
         {st.unseen && <UnseenPip />}
       </button>
     </div>

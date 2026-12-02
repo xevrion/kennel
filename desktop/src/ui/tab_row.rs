@@ -14,7 +14,7 @@ use kennel::text::{columns, fit, last_folder};
 
 use super::controls::{
     Named, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, bare_input, field_shadow, icon,
-    icon_button, keycap, tooltip, tooltip_delay, warn_pill,
+    icon_button, keycap, tooltip, tooltip_delay, tooltip_noted, warn_pill,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -139,9 +139,10 @@ pub(super) fn account_tip(tab: &Tab, label: &AccountLabel, home: &Path) -> Strin
 }
 
 // What a two-line row's second line says about where the tab works: its
-// branch when that says something, else the folder its path ends in, and
-// nothing when that folder only repeats the name of the sidebar folder the
-// tab sits in.
+// branch when that says something, else the folder its path ends in, or
+// the whole path from home when that folder would only repeat the name of
+// the sidebar folder the tab sits in. Two lines are what a row has at
+// first, so the line is never left empty for it.
 #[derive(Debug, PartialEq, Eq)]
 enum Where {
     Branch(String),
@@ -152,6 +153,7 @@ fn where_it_works(
     branch: Option<&str>,
     folder_branch: Option<&str>,
     folder: String,
+    path: String,
     sidebar_folder: Option<&str>,
 ) -> Option<Where> {
     if let Some(branch) = branch {
@@ -161,7 +163,7 @@ fn where_it_works(
     }
     let repeats =
         sidebar_folder.is_some_and(|name| name.trim().to_lowercase() == folder.to_lowercase());
-    (!repeats).then_some(Where::Folder(folder))
+    Some(Where::Folder(if repeats { path } else { folder }))
 }
 
 // The branch most of a folder's tabs show, the first in the list on a
@@ -582,20 +584,16 @@ impl Workspace {
             .row_snooze(tab, muted)
             .or_else(|| self.row_timer(tab, muted, &t))
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
-        // What the agent left uncommitted (changes.rs), after the memory:
-        // the count while the line keeps some room beside it, else a dot.
-        // "Not counted" gets no dot, since nothing says the folder is dirty.
+        // What the agent left uncommitted (changes.rs), after the memory,
+        // while the second line keeps some room beside it, and nowhere
+        // else: a dot standing in for it sat at the end of nearly every
+        // row, where it read as the tab being asleep.
         let changes = self.changes.of(tab).and_then(|count| {
             let label = count.label()?;
-            let free = row_room - memory_room - room_of(&label);
-            let fits = two_lines && free >= px(MIN_LINE);
-            if !fits && !count.dirty() {
+            let room = room_of(&label);
+            if !changes_fit(two_lines, row_room - memory_room - room) {
                 return None;
             }
-            let room = match fits {
-                true => room_of(&label),
-                false => px(marks::DIRTY + S8),
-            };
             let mark = div()
                 .id(("row-changes", id))
                 .flex()
@@ -603,11 +601,8 @@ impl Workspace {
                 .items_center()
                 .ml(px(S8))
                 .tooltip(super::changes::tooltip(count.clone()))
-                .tooltip_show_delay(tooltip_delay());
-            let mark = match fits {
-                true => mark.child(label),
-                false => mark.child(marks::dirty(muted)),
-            };
+                .tooltip_show_delay(tooltip_delay())
+                .child(label);
             Some((mark, room))
         });
         let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
@@ -671,7 +666,8 @@ impl Workspace {
         let folder = last_folder(&tab.spec.cwd, &self.kennel.home);
         // The whole path, cut nowhere, is the tooltip's.
         let full = tilde(&tab.spec.cwd, &self.kennel.home);
-        let place = where_it_works(branch, folder_branch, folder, sidebar_folder).map(|place| {
+        let place = where_it_works(branch, folder_branch, folder, full.clone(), sidebar_folder);
+        let place = place.map(|place| {
             let (text, mark, tip) = match place {
                 Where::Branch(name) => {
                     let tip = format!("{name}, in {full}");
@@ -708,8 +704,8 @@ impl Workspace {
             .then(|| self.row_actions(tab, two_lines, group.clone(), &t, cx));
         // The end of the first line: the unseen pip, and on one line
         // the timer and what needs you soon (a tab running away, a queued
-        // prompt or a limit stop, a dot for uncommitted changes); Settings ›
-        // Tabs brings back the second line with the rest. It keeps the room
+        // prompt or a limit stop); the second line, which Settings › Tabs
+        // can turn off, has the rest. It keeps the room
         // the actions take while you point at the row, the active one too,
         // so they swap in for it and the name is never covered.
         // A finished turn you haven't seen takes the status slot when the
@@ -724,7 +720,7 @@ impl Workspace {
         // so the pointer swaps the actions in for it.
         let trailing_room = match two_lines {
             true => mark_room + timer_room,
-            false => mark_room + timer_room + changes_room + one_line_room,
+            false => mark_room + timer_room + one_line_room,
         };
         let trailing_room = match actions {
             Some(_) => trailing_room.max(px(ACTIONS_W)),
@@ -753,7 +749,7 @@ impl Workspace {
         });
         let name = match renaming {
             Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
-            None => name_label(tab, text, name_room, marked),
+            None => name_label(tab, text, name_room, marked, &self.kennel.home),
         };
         // Finished while you were elsewhere, with a status that shows: the
         // unseen pip at the end of the line.
@@ -858,7 +854,6 @@ impl Workspace {
                 .children(runaway)
                 .children(prompt.map(|(m, ink)| mark_word(m, ink)))
                 .children(braked.map(|m| mark_word(m, Ink::Warn)))
-                .children(changes)
                 .children(timer);
             (Some(extras), None)
         };
@@ -1066,10 +1061,13 @@ impl Workspace {
             icon(IconName::ChevronRight.path(), ICON_SM, t.text_muted)
                 .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
         );
+        // A step heavier than the tabs' names, so a folder reads as the
+        // head of its group down a long list; a turn not seen in a folded
+        // one a step heavier still.
         let weight = if unseen {
-            FontWeight::SEMIBOLD
+            FontWeight::BOLD
         } else {
-            FontWeight::MEDIUM
+            FontWeight::SEMIBOLD
         };
         // A race folder says how far its lanes are, as "2 of 3 done".
         let race = self.kennel.race_tally(&folder.id).filter(|_| !highlight);
@@ -1096,13 +1094,10 @@ impl Workspace {
                 })
                 .typ(Type::Heading)
                 .font_weight(weight)
-                // The header leads its tabs, so its name is as bright as
-                // theirs; a folder of sleeping tabs goes quiet with them.
-                .text_color(if self.kennel.folder_asleep(&folder.id) && !unseen {
-                    t.text_secondary
-                } else {
-                    t.text_primary
-                })
+                // The header leads its tabs, in the brightest text even
+                // when they all sleep, so the folders stand apart from the
+                // dimmed rows under them; its count goes quiet with them.
+                .text_color(t.text_primary)
                 .child(folder.name.clone())
                 .into_any_element(),
         };
@@ -1296,8 +1291,16 @@ fn folder_name_room(
         - race
 }
 
-// The full name shows in a tooltip, but only for names likely cut short.
-fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
+// Whether the uncommitted count has a place on the row: on the second
+// line, with at least MIN_LINE of it left for the rest. A one-line row
+// has none, and leaves the end of its line to the marks that need you.
+fn changes_fit(two_lines: bool, free: Pixels) -> bool {
+    two_lines && free >= px(MIN_LINE)
+}
+
+// The full name shows in a tooltip, with the folder the tab works in
+// under it, but only for names likely cut short.
+fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool, home: &Path) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
     let clipped = name_clipped(&name, UI_AVG, room);
@@ -1311,11 +1314,18 @@ fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement 
         .font_weight(weight)
         .text_color(color)
         .when(clipped, |el| {
-            el.tooltip(tooltip(name.clone(), None))
+            let (text, note) = name_tip(&name, &tab.spec.cwd, home);
+            el.tooltip(tooltip_noted(text, note))
                 .tooltip_show_delay(tooltip_delay())
         })
         .child(name)
         .into_any_element()
+}
+
+// What a cut-off name's tooltip says: the whole name, and under it the
+// folder the tab works in, as the pane header shows it.
+fn name_tip(name: &str, cwd: &Path, home: &Path) -> (String, String) {
+    (name.to_string(), tilde(cwd, home))
 }
 
 // The field a name turns into, drawn around it: its text stays exactly
@@ -1350,8 +1360,8 @@ pub(super) fn rename_input(
 #[cfg(test)]
 mod tests {
     use super::{
-        ACCOUNT_CHARS, UI_AVG, Where, folder_name_room, name_clipped, row_description,
-        usual_branch, where_it_works,
+        ACCOUNT_CHARS, MIN_LINE, UI_AVG, Where, changes_fit, folder_name_room, name_clipped,
+        name_tip, row_description, usual_branch, where_it_works,
     };
     use crate::app::Tab;
     use crate::ui::{logos, marks};
@@ -1462,11 +1472,23 @@ mod tests {
         let folder = || "billing-service".to_string();
         let usual = Some("fix/webhooks");
         assert_eq!(
-            where_it_works(Some("fix/webhooks"), usual, folder(), Some("billing")),
+            where_it_works(
+                Some("fix/webhooks"),
+                usual,
+                folder(),
+                "~/billing".into(),
+                Some("billing")
+            ),
             None
         );
         assert_eq!(
-            where_it_works(Some("v3"), usual, folder(), Some("billing")),
+            where_it_works(
+                Some("v3"),
+                usual,
+                folder(),
+                "~/billing".into(),
+                Some("billing")
+            ),
             Some(Where::Branch("v3".into()))
         );
     }
@@ -1510,23 +1532,71 @@ mod tests {
     }
 
     // The second line names the branch when it says something, else the
-    // folder the tab works in, and nothing when that is only the name of
-    // the sidebar folder the tab sits in.
+    // folder the tab works in, and the whole path from home when that is
+    // only the name of the sidebar folder the tab sits in: a shell's, or a
+    // folder outside Git, has the same line.
     #[test]
     fn the_second_line_says_where_the_tab_works_once() {
         let folder = || "kennel".to_string();
+        let path = || "~/Coding/kennel".to_string();
         assert_eq!(
-            where_it_works(Some("fix-resume"), None, folder(), Some("kennel")),
+            where_it_works(Some("fix-resume"), None, folder(), path(), Some("kennel")),
             Some(Where::Branch("fix-resume".into()))
         );
-        assert_eq!(where_it_works(None, None, folder(), Some("Kennel ")), None);
         assert_eq!(
-            where_it_works(None, None, folder(), Some("client: acme")),
+            where_it_works(None, None, folder(), path(), Some("Kennel ")),
+            Some(Where::Folder("~/Coding/kennel".into()))
+        );
+        assert_eq!(
+            where_it_works(None, None, folder(), path(), Some("client: acme")),
             Some(Where::Folder("kennel".into()))
         );
         assert_eq!(
-            where_it_works(None, None, folder(), None),
+            where_it_works(None, None, folder(), path(), None),
             Some(Where::Folder("kennel".into()))
         );
+        // The folder's usual branch goes without saying, beside more.
+        assert_eq!(
+            where_it_works(Some("dev"), Some("dev"), folder(), path(), None),
+            None
+        );
+    }
+
+    // An asleep row ends in nothing: its status slot is empty, as for a
+    // tab that is only running, and the uncommitted count never stands in
+    // as a dot. Only the marks that say something show.
+    #[test]
+    fn an_asleep_row_has_no_mark_at_its_end() {
+        assert!(!marks::worth_showing(marks::Shape::Sleeping));
+        assert!(!marks::worth_showing(marks::Shape::Running));
+        for shape in [
+            marks::Shape::Working,
+            marks::Shape::Waiting,
+            marks::Shape::Starting,
+            marks::Shape::Exited,
+        ] {
+            assert!(marks::worth_showing(shape), "{shape:?}");
+        }
+        // A one-line row has no place for the count, however much room.
+        assert!(!changes_fit(false, gpui::px(1000.)));
+        // A second line does, while it keeps some of itself for the rest.
+        assert!(changes_fit(true, gpui::px(MIN_LINE)));
+        assert!(!changes_fit(true, gpui::px(MIN_LINE - 1.)));
+    }
+
+    // A cut-off name's tooltip has the whole name and, under it, the
+    // folder the tab works in, from the home folder.
+    #[test]
+    fn a_cut_off_name_shows_whole_with_its_folder() {
+        let home = std::path::Path::new("/home/me");
+        let name = "Internship season 2026 status and every deadline";
+        let (text, note) = name_tip(name, &home.join("Coding/kennel"), home);
+        assert_eq!(text, name);
+        assert_eq!(note, "~/Coding/kennel");
+        let (_, note) = name_tip("x", std::path::Path::new("/srv/api"), home);
+        assert_eq!(note, "/srv/api");
+        // Only a name likely cut short gets it.
+        assert!(name_clipped(name, UI_AVG, gpui::px(120.)));
+        assert!(!name_clipped("idea hub", UI_AVG, gpui::px(120.)));
     }
 }

@@ -176,14 +176,6 @@ pub fn elsewhere(working: bool, t: &Tokens) -> Div {
         .child(dot(6., color))
 }
 
-// A row's folder has changes not committed yet (ui/changes.rs), where the
-// count itself has no room.
-pub const DIRTY: f32 = 5.;
-
-pub fn dirty(color: Hsla) -> Div {
-    dot(DIRTY, color)
-}
-
 fn dot(size: f32, color: Hsla) -> Div {
     div().flex_none().size(px(size)).rounded_full().bg(color)
 }
