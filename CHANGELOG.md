@@ -44,6 +44,13 @@ Every change you can see or feel in Kennel, newest first. The format follows
   you type in Kennel or a dialog is open it offers the session in a toast instead, and with
   the window closed it opens when the window comes back. Nothing is kept: quitting Kennel
   drops the wait.
+- Screen readers can read the terminal: it is a terminal named by its tab and what it runs
+  (“api, Claude”), with the rows on screen as its text, line by line, and the caret at the
+  cursor when the program shows one (Claude hides it and draws its own, so a Claude tab has no
+  caret yet). It is read again only when the screen changes, at most about three times a
+  second, and never while no screen reader is connected. A question reads its title, then
+  what saying yes does, and a dialog's line under its title can be reached too. Not tried
+  with VoiceOver, Orca or Narrator yet.
 
 ### Changed
 

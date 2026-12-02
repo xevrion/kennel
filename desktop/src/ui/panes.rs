@@ -680,7 +680,7 @@ impl Workspace {
                 div()
                     .relative()
                     .size_full()
-                    .child(self.render_terminal(index, view, held, t))
+                    .child(self.render_terminal(index, view, held, t, window, cx))
                     .child(veil)
                     .child(drop)
                     .into_any_element()

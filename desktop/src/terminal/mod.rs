@@ -1,3 +1,4 @@
+mod a11y;
 mod blink;
 mod blocks;
 mod child_size;
@@ -26,11 +27,13 @@ pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::term::search::RegexSearch;
 use async_channel::Receiver;
 use gpui_kit::component::input as field;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
@@ -468,6 +471,11 @@ pub struct TerminalView {
     running: Option<String>,
     running_read: Option<Task<()>>,
     running_last: Option<Instant>,
+    // What a screen reader reads, kept only while one is connected, with
+    // the tab's name for it, and what tells it the view changed.
+    reading: a11y::Reading,
+    a11y_name: SharedString,
+    _changes: Subscription,
     _pump: Task<()>,
 }
 
@@ -522,6 +530,7 @@ impl TerminalView {
                 }
             }
         });
+        let changes = cx.observe_self(|this, _| this.reading.changed());
         TerminalView {
             screen,
             pty,
@@ -587,6 +596,9 @@ impl TerminalView {
             running: None,
             running_read: None,
             running_last: None,
+            reading: a11y::Reading::default(),
+            a11y_name: SharedString::default(),
+            _changes: changes,
             _pump: pump,
         }
     }
@@ -953,6 +965,12 @@ impl TerminalView {
         let (cols, rows) = (size.cols, size.rows);
         if self.set_size(size, cx) {
             cx.emit(TerminalEvent::GridChanged(size));
+            // The text was read for the old size, before this frame
+            // resized the grid: read it again on the next one.
+            if window.is_a11y_active() {
+                self.reading.changed();
+                cx.notify();
+            }
         }
         // Before the grid paints its matches: output or a resize, maybe
         // while another tab showed, may have moved them.
@@ -972,6 +990,12 @@ impl TerminalView {
             rows,
         };
         self.geometry = Some(geometry);
+        self.reading.shared.place.set(Some(a11y::Cells {
+            origin: geometry.origin,
+            cell_w: metrics.cell_w,
+            line_h: metrics.line_h,
+            scale,
+        }));
         geometry
     }
 
@@ -1495,6 +1519,39 @@ impl TerminalView {
     ) {
         self.edit(input::Edit::DeleteToLineStart, window, cx);
     }
+
+    // What a screen reader hears the terminal called: "proj, Claude".
+    pub fn set_a11y_name(&mut self, name: SharedString) {
+        self.a11y_name = name;
+    }
+
+    // The screen's text for a screen reader, read again only if the view
+    // changed since, and not more often than a11y::READ_EVERY: a change
+    // that comes sooner is read when the wait is over. Nothing while no
+    // screen reader is connected.
+    fn screen_text(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<TerminalView>,
+    ) -> Option<Rc<a11y::ScreenText>> {
+        let screen = &self.screen;
+        let (text, redraw) = self
+            .reading
+            .frame(window.is_a11y_active(), Instant::now(), || {
+                a11y::read(screen)
+            });
+        if let Some(wait) = redraw {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.reading.waited();
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        text
+    }
 }
 
 impl Render for TerminalView {
@@ -1507,10 +1564,17 @@ impl Render for TerminalView {
             (self.has_keys, self.calm) = (has_keys, calm);
             self.wake_blink(cx);
         }
+        let text = self.screen_text(window, cx);
+        let shared = self.reading.shared.clone();
         // The find bar is the terminal's sibling, not its child: keys typed
         // into it must never bubble up to the terminal and on to the program.
         let terminal = div()
             .id("terminal")
+            .role(Role::Terminal)
+            .aria_label(self.a11y_name.clone())
+            .when_some(text, |el, text| {
+                el.a11y_synthetic_children(move |builder| shared.push(&text, builder))
+            })
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .size_full()

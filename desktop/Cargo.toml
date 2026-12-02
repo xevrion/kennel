@@ -122,4 +122,8 @@ embed-resource = "3.0"
 # GPUI's test windows, for tests that send a window real mouse events
 # (ui/confirm.rs). Only tests build it.
 gpui-pre = { version = "=0.3.9", features = ["test-support"] }
+# What a screen reader's adapter builds from the accessibility tree, so the
+# terminal's tests read it as one would (terminal/a11y.rs). The adapters
+# already pull it in, so this adds no crate.
+accesskit_consumer = "=0.38.0"
 tempfile = "3"

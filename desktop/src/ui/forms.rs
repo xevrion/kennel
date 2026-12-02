@@ -458,7 +458,14 @@ pub(super) fn dialog_body(
         .pt(px(DIALOG_Y))
         .pb(px(DIALOG_Y))
         .child(dialog_title(title, t))
-        .children(description.map(|text| dialog_description(text, t)))
+        .children(description.map(|text| {
+            // A node of its own, so a screen reader can reach it: gpui
+            // makes none of plain text.
+            dialog_description(text, t)
+                .id("dialog-description")
+                .role(Role::Label)
+                .aria_value(text)
+        }))
 }
 
 // What a field is, 8 px above it: a quiet section label, 13 px medium in
