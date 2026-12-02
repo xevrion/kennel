@@ -668,6 +668,7 @@ export function UsagePopover({ open, bottom }: { open: boolean; bottom: number }
       data-open={open}
       inert={!open}
       aria-hidden={!open}
+      role="group"
       aria-label="Plan Usage"
       className={`${css.popover} absolute left-2 z-20 w-[356px] max-w-[calc(100%-16px)] rounded-[8px] ${LAYER}`}
       style={{ bottom }}
