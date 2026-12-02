@@ -1329,7 +1329,10 @@ fn show_sidebar_label(waiting: usize) -> String {
 
 // The dot on the show sidebar button while a tab waits on you: in the
 // waiting color, at the icon's top right corner, ringed in the header's
-// own color so it reads apart from the icon's stroke.
+// own color so it reads apart from the icon's stroke. The ring keeps that
+// color while the pointer fills the button, a faint edge on the fill: the
+// dot against the fill itself falls under 3:1 in a light theme, and
+// the ring keeps it at 3:1 or more in every one.
 fn waiting_dot(t: &Tokens) -> Div {
     div()
         .absolute()
@@ -1519,6 +1522,8 @@ mod tests {
         use crate::ui::palettes::PALETTES;
         for palette in PALETTES {
             let t = theme::derived(palette.id);
+            // The dot meets its ring, in the pane's color, both at rest
+            // and under the pointer, never the button's hover fill.
             let ratio = contrast(t.warn, t.bg_pane);
             assert!(
                 ratio >= 3.,
