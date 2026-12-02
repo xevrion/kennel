@@ -382,6 +382,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
   does, and a folder takes the room its title leaves instead of being cut in the middle while
   there is space. No row is highlighted until the arrow keys move into the list; `Enter`
   still reopens the newest.
+- The new tab dialog keeps no empty line under the run choice: the note on what waking does
+  grows in for a program that has one and folds away for one that doesn't.
 
 ### Fixed
 
