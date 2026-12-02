@@ -7,7 +7,7 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 use kennel::text::fit;
 
-use super::cards::{CARD as CARD_W, Shows, WELCOME_HEIGHT, card_height, missing_program};
+use super::cards::{CARD as CARD_W, Shows, WELCOME_HEIGHT, card_dock};
 use super::chrome::{across, moves_window};
 use super::controls::{
     Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button_bar,
@@ -20,9 +20,9 @@ use super::panes::{DragPane, Frame, MAP_ROOM};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM, ICON_XS, INSET_X,
-    ISLAND_GAP, MEMORY_HIGH, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20,
-    S24, Type, TypeExt, small_width, stroke, text_width,
+    BADGE_DOT, BADGE_DOT_RING, H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM,
+    ICON_XS, INSET_X, ISLAND_GAP, MEMORY_HIGH, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8,
+    S10, S12, S20, S24, Type, TypeExt, small_width, stroke, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
@@ -55,9 +55,11 @@ const BUTTONS_GAP: f32 = S2;
 // The window buttons' 24 px faces sit S6 apart, as GNOME's do; their hit
 // areas reach 2 px past each face, so the areas themselves are closer.
 const WINDOW_BUTTON_GAP: f32 = S6 - (BUTTON - H_ICON_BUTTON);
-// Where a card's top sits, and the welcome's, as a share of the pane's height:
-// a little above the middle, where the eye lands first.
-const CARD_TOP: f32 = 0.28;
+// The waiting dot's box, set in from the show sidebar button's corner so
+// it sits on the icon's top right.
+const WAITING_DOT_AT: f32 = S2;
+// Where the welcome's top sits, as a share of the pane's height: a little
+// above the middle, where the eye lands first.
 const WELCOME_TOP: f32 = 0.24;
 // How long a tab waits for undo's copy before its pane says why
 // (render_holding). A folder copied before is done well inside it.
@@ -142,22 +144,29 @@ impl Workspace {
                     .child(bar)
                     .into_any_element()
             }
+            // More to say than the bar has room for: the card, on the
+            // bar's foot, over the tab's last screen dimmed.
+            None if self.kennel.tab().is_some() => {
+                let still = self.render_still(false, cx);
+                let card = self.render_card(cx);
+                div()
+                    .id("card")
+                    .key_context(CARD)
+                    .track_focus(&self.card_focus)
+                    .relative()
+                    .size_full()
+                    .map(|el| self.card_keys(el, cx))
+                    .children(still)
+                    .child(card_dock(card))
+                    .into_any_element()
+            }
             None => {
                 let height = frame.h - px(HEADER);
-                let (content, share, tall) = match self.kennel.tab().map(card_height) {
-                    Some(tall) => (self.render_card(mode, window, cx), CARD_TOP, tall),
-                    None => (
-                        self.render_empty(mode, window, cx),
-                        WELCOME_TOP,
-                        WELCOME_HEIGHT,
-                    ),
-                };
+                let content = self.render_empty(mode, window, cx);
                 // On a short pane the share would push the end out of
                 // sight: then it sits in the middle, or at the top.
-                let top = (height * share).min(((height - px(tall)) / 2.).max(px(S24)));
-                let empty = self.kennel.tab().is_none();
-                // A sleeping tab's last screen, dimmed behind its card.
-                let still = self.render_still(false, cx);
+                let top =
+                    (height * WELCOME_TOP).min(((height - px(WELCOME_HEIGHT)) / 2.).max(px(S24)));
                 div()
                     .id("card")
                     .key_context(CARD)
@@ -170,11 +179,7 @@ impl Workspace {
                     .pt(top)
                     .pb(px(S24))
                     .px(px(S24))
-                    .map(|el| match empty {
-                        true => self.welcome_keys(el, cx),
-                        false => self.card_keys(el, cx),
-                    })
-                    .children(still)
+                    .map(|el| self.welcome_keys(el, cx))
                     .child(content)
                     .into_any_element()
             }
@@ -436,17 +441,22 @@ impl Workspace {
                 })
             })
             .when(hidden, |el| {
+                // The sidebar's "2 waiting" is out of sight with it, so the
+                // button that brings it back carries a dot while any tab
+                // waits on you: no count and no motion, only that there is
+                // something. Its name says how many.
+                let waiting = (self.kennel.tabs.iter())
+                    .filter(|tab| Shape::of(tab) == Shape::Waiting)
+                    .count();
+                let label = show_sidebar_label(waiting);
                 el.child(
-                    icon_button_bar(
-                        "show-sidebar",
-                        IconName::PanelLeftOpen.path(),
-                        "Show sidebar",
-                        t,
-                    )
-                    .tooltip(action_tooltip("Show sidebar", "toggle-sidebar"))
-                    .tooltip_show_delay(tooltip_delay())
-                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
+                    icon_button_bar("show-sidebar", IconName::PanelLeftOpen.path(), &label, t)
+                        .relative()
+                        .when(waiting > 0, |el| el.child(waiting_dot(t)))
+                        .tooltip(action_tooltip(label, "toggle-sidebar"))
+                        .tooltip_show_delay(tooltip_delay())
+                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
                 )
             })
             .when_some(tab, |el, tab| {
@@ -456,7 +466,8 @@ impl Workspace {
                 // server decorations, the window's own.
                 // The buttons (tab_buttons), S2 apart, a split's map, and
                 // "+2 hidden" when panes are left out for room.
-                let count = buttons(split).len() as f32;
+                let toggle = slot(self.header_shape(tab), tab.awake(), focused);
+                let count = (buttons(split).len() - usize::from(toggle.is_none())) as f32;
                 let taken = count * BUTTON
                     + (count - 1.) * BUTTONS_GAP
                     + super::panes::hidden_room(frame, focused)
@@ -472,8 +483,8 @@ impl Workspace {
                         window_buttons_width(start.len()) + S8
                     }
                     + if hidden { BUTTON + S8 } else { 0. }
-                    // "Starting" in the wake button's place.
-                    + if slot(self.header_shape(tab), tab.awake(), focused) == Slot::Starting {
+                    // "Starting" in the sleep button's place.
+                    + if toggle == Some(Slot::Starting) {
                         starting_width(window) - BUTTON
                     } else {
                         0.
@@ -621,7 +632,8 @@ impl Workspace {
         window.viewport_size().width - margin.left - margin.right - px(across(docked))
     }
 
-    // Sleep or wake, more, and in a split the pane's close. The focused
+    // Sleep, more, and in a split the pane's close. A tab that isn't awake
+    // has no first button: its pane's bar or card wakes it (slot). The focused
     // pane's menu hangs from its more button; another pane's opens where
     // it was clicked.
     fn tab_buttons(
@@ -645,11 +657,11 @@ impl Workspace {
                 )
         });
         let slot = slot(self.header_shape(tab), tab.awake(), focused);
-        let toggle = match slot {
+        let toggle = slot.map(|slot| match slot {
             Slot::Starting => {
-                // Where the wake button was, and the one place that says it:
-                // the pane under it stays blank, or shows the tab's last
-                // screen dimmed, until the program draws.
+                // Where the sleep button will be, and the one place that
+                // says it: the pane under it stays blank, or shows the tab's
+                // last screen dimmed, until the program draws.
                 div()
                     .id("pane-starting")
                     .flex()
@@ -670,17 +682,7 @@ impl Workspace {
             Slot::Sleep => icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx))),
-            Slot::Wake => {
-                // Over a card for a missing program enter sets up agents.
-                let key = match &tab.status {
-                    Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
-                    _ => "wake-tab",
-                };
-                icon_button_bar("pane-wake", IconName::Play.path(), "Wake", t)
-                    .tooltip(action_tooltip("Wake", key))
-                    .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
-            }
-        };
+        });
         let more = icon_button_bar("pane-more", IconName::Ellipsis.path(), "More", t)
             .tooltip(tooltip("More", None))
             .tooltip_show_delay(tooltip_delay())
@@ -704,8 +706,8 @@ impl Workspace {
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
         // "Starting" is news, not a button: it shows in every pane.
-        let mut toggle = Some(match slot {
-            Slot::Starting => toggle,
+        let mut toggle = toggle.map(|toggle| match slot {
+            Some(Slot::Starting) => toggle,
             _ => waits(toggle, focused),
         });
         let mut more = Some(waits(more, focused));
@@ -875,7 +877,7 @@ fn says(shape: Shape, status: &Status, live: bool, focused: bool, t: &Tokens) ->
         // Running is what a tab is most of the time; the header says
         // nothing about it, so a word there always means something.
         (Shape::Running, _) => Says::Nothing,
-        // The button slot says it, where the wake button was. A pane
+        // The button slot says it, where sleep will be. A pane
         // without the keys keeps its buttons out of sight, so its status
         // says it there instead.
         (Shape::Starting, _) if focused => Says::Nothing,
@@ -899,11 +901,10 @@ enum Slot {
     // the pointer, so the status beside the name says it (says).
     Starting,
     Sleep,
-    Wake,
 }
 
-// The header's buttons, left to right: sleep or wake, more, and in a split
-// the pane's close.
+// The header's buttons, left to right: sleep (or "Starting"), more, and in
+// a split the pane's close.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Button {
     Toggle,
@@ -918,11 +919,15 @@ fn buttons(split: bool) -> &'static [Button] {
     }
 }
 
-fn slot(shape: Shape, awake: bool, focused: bool) -> Slot {
+// A tab that isn't awake has nothing there: the state bar or card in its
+// pane offers the way back, with the wake key, and a second Wake in the
+// header would say it twice. More and close keep their places, since the
+// slot is the first of the buttons.
+fn slot(shape: Shape, awake: bool, focused: bool) -> Option<Slot> {
     match (shape, awake) {
-        (Shape::Starting, _) if focused => Slot::Starting,
-        (_, true) => Slot::Sleep,
-        (_, false) => Slot::Wake,
+        (Shape::Starting, _) if focused => Some(Slot::Starting),
+        (_, true) => Some(Slot::Sleep),
+        (_, false) => None,
     }
 }
 
@@ -1306,6 +1311,30 @@ fn fit_path(
         .map(str::to_string)
 }
 
+// The show sidebar button's name, saying how many tabs wait on you while
+// the sidebar that counts them is hidden.
+fn show_sidebar_label(waiting: usize) -> String {
+    match waiting {
+        0 => "Show sidebar".into(),
+        n => format!("Show sidebar, {n} waiting on you"),
+    }
+}
+
+// The dot on the show sidebar button while a tab waits on you: in the
+// waiting color, at the icon's top right corner, ringed in the header's
+// own color so it reads apart from the icon's stroke.
+fn waiting_dot(t: &Tokens) -> Div {
+    div()
+        .absolute()
+        .top(px(WAITING_DOT_AT))
+        .right(px(WAITING_DOT_AT))
+        .size(px(BADGE_DOT + 2. * BADGE_DOT_RING))
+        .rounded_full()
+        .border(stroke(BADGE_DOT_RING))
+        .border_color(t.bg_pane)
+        .bg(t.warn)
+}
+
 // The muted "·" between the parts of the heading.
 fn dot(t: &Tokens) -> Div {
     div()
@@ -1336,7 +1365,7 @@ fn account_width(name: &str) -> f32 {
 mod tests {
     use super::{
         Button, Says, Shape, Slot, UI_AVG, account_width, buttons, fit_path, keeps_crumb, says,
-        slot,
+        show_sidebar_label, slot,
     };
     use crate::app::Status;
     use crate::ui::theme;
@@ -1356,9 +1385,9 @@ mod tests {
         // the rest, so any other status stands in for a running one.
         let running = Status::Sleeping;
         // Starting, or its last screen still standing in.
-        assert_eq!(slot(Shape::Starting, true, true), Slot::Starting);
+        assert_eq!(slot(Shape::Starting, true, true), Some(Slot::Starting));
         assert_eq!(word(Shape::Starting, &running, true, true), None);
-        assert_eq!(slot(Shape::Starting, true, false), Slot::Sleep);
+        assert_eq!(slot(Shape::Starting, true, false), Some(Slot::Sleep));
         assert_eq!(
             word(Shape::Starting, &running, true, false),
             Some("Starting")
@@ -1368,14 +1397,16 @@ mod tests {
         for focused in [true, false] {
             assert_eq!(word(Shape::Starting, &running, false, focused), None);
         }
-        // Asleep: the card says so, with no dot after the path, and the
-        // slot wakes the tab.
+        // Asleep: the bar or card says so, with no dot after the path, and
+        // offers Wake, so the header's slot is empty rather than a second
+        // Wake.
         for focused in [true, false] {
             assert_eq!(
                 word(Shape::Sleeping, &Status::Sleeping, false, focused),
                 None
             );
-            assert_eq!(slot(Shape::Sleeping, false, focused), Slot::Wake);
+            assert_eq!(slot(Shape::Sleeping, false, focused), None);
+            assert_eq!(slot(Shape::Exited, false, focused), None);
         }
         // Running says nothing; the other states say their name, and the
         // slot sleeps the tab.
@@ -1385,15 +1416,40 @@ mod tests {
                 word(Shape::Waiting, &running, true, focused),
                 Some("Waiting on you")
             );
-            assert_eq!(slot(Shape::Running, true, focused), Slot::Sleep);
+            assert_eq!(slot(Shape::Running, true, focused), Some(Slot::Sleep));
         }
     }
 
     // No Open in editor; the close button only in a split.
     #[test]
-    fn the_header_has_sleep_or_wake_more_and_in_a_split_close() {
+    fn the_header_has_sleep_more_and_in_a_split_close() {
         assert_eq!(buttons(false), [Button::Toggle, Button::More]);
         assert_eq!(buttons(true), [Button::Toggle, Button::More, Button::Close]);
+    }
+
+    // With the sidebar hidden its "2 waiting" is out of sight, so the
+    // button that brings it back says how many in its name.
+    #[test]
+    fn the_show_sidebar_button_names_what_waits() {
+        assert_eq!(show_sidebar_label(0), "Show sidebar");
+        assert_eq!(show_sidebar_label(2), "Show sidebar, 2 waiting on you");
+    }
+
+    // The dot is the only sign, so it reads against the header as a
+    // graphic must (3:1) in every theme.
+    #[test]
+    fn the_waiting_dot_reads_in_every_theme() {
+        use crate::ui::color::contrast;
+        use crate::ui::palettes::PALETTES;
+        for palette in PALETTES {
+            let t = theme::derived(palette.id);
+            let ratio = contrast(t.warn, t.bg_pane);
+            assert!(
+                ratio >= 3.,
+                "{}: the waiting dot {ratio:.2} < 3",
+                palette.id
+            );
+        }
     }
 
     #[test]

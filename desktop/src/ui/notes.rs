@@ -7,16 +7,15 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{icon, tooltip, tooltip_delay};
+use super::controls::{tooltip, tooltip_delay};
 use super::sidebar::ROW_X;
 use super::style::px;
-use super::style::{ICON, S2, S4, S8, S12, Type, TypeExt, advance};
+use super::style::{S4, S8, Type, TypeExt, advance};
 use super::tab_row::{LINE_2, Renaming, rename_input};
 use super::theme::{self, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::NoteTab;
 use crate::app::{Tab, tidy_note};
-use crate::assets::NOTE;
 
 // The longest a note is drawn in the pane header; the path gives way first.
 const HEADER_NOTE: f32 = 280.;
@@ -122,34 +121,6 @@ impl Workspace {
             return Some(HeaderNote::Field(field.into_any_element()));
         }
         Some(HeaderNote::Text(shown_note(tab)?, t.text_secondary))
-    }
-
-    // On a sleeping or exited tab's card, under what and where it is: the
-    // first thing you read about a tab after a restart.
-    pub(super) fn card_note(&self, tab: &Tab, glyph: f32, t: &Tokens) -> Option<Div> {
-        let note = shown_note(tab)?;
-        Some(
-            div()
-                .mt(px(S12))
-                .pl(px(glyph + S8))
-                .flex()
-                .items_start()
-                .gap(px(S8))
-                // Centered on the first line of the note.
-                .child(div().pt(px(S2)).child(icon(NOTE, ICON, t.text_muted)))
-                .child(
-                    div()
-                        .id("card-note")
-                        .min_w_0()
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .typ(Type::Body)
-                        .text_color(t.text_secondary)
-                        .tooltip(tooltip(note.clone(), None))
-                        .tooltip_show_delay(tooltip_delay())
-                        .child(note),
-                ),
-        )
     }
 }
 

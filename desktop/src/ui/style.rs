@@ -162,6 +162,10 @@ pub const H_PALETTE_ROW: f32 = 40.;
 pub const H_MOMENT_ROW: f32 = H_TAB_ROW;
 pub const W_MOMENTS: f32 = 300.;
 pub const MOMENT_DOT: f32 = 6.;
+// The dot on the show sidebar button while a tab waits on you, and the
+// ring of the header's color round it that sets it off the icon.
+pub const BADGE_DOT: f32 = 6.;
+pub const BADGE_DOT_RING: f32 = 1.5;
 pub const H_MENU_ITEM: f32 = 32.;
 // A line of a menu: as tall as the system's own menus' lines.
 pub const H_MENU_LINE: f32 = crate::platform::window::MENU_LINE;

@@ -12,7 +12,7 @@ use kennel::text::{age, fit};
 use super::app_mark;
 use super::controls::{
     Kind, Named, Size, Tone, action_tooltip, badge, button_sized, ghost_sm, icon, key_button_with,
-    middle, row, section_label, start, tooltip, tooltip_delay, tooltip_keyed,
+    middle, row, section_label, tooltip, tooltip_delay, tooltip_keyed,
 };
 use super::marks;
 use super::settings::Section;
@@ -28,10 +28,9 @@ use crate::app::{Slept, Status, Tab, folder_gone_text};
 use crate::keys;
 use crate::procs;
 
-// The card's width, its narrowest, and the welcome column's, which widens
-// for the recent sessions' titles.
+// The widest the state bar and the card grow, and the welcome column's
+// width, which widens for the recent sessions' titles.
 pub(super) const CARD: f32 = 480.;
-const CARD_MIN: f32 = 320.;
 // The state bar's height: a medium button with room round it, the same
 // with buttons or only words.
 const BAR_H: f32 = H_BUTTON_MD + 2. * S8;
@@ -39,16 +38,12 @@ const BAR_H: f32 = H_BUTTON_MD + 2. * S8;
 const BAR_SHORT: usize = 20;
 const WELCOME: f32 = 440.;
 const WELCOME_WIDE: f32 = 480.;
-// Their heights, near enough for the pane to place them before layout: the
-// welcome from its mark to a full recent list, with the line saying what
-// kennel found, a card, and what the last output's well adds: its gap and
-// padding, then a line at a time.
+// The welcome's height, near enough for the pane to place it before
+// layout: from its mark to a full recent list, with the line saying what
+// kennel found.
 const FOUND_GAP: f32 = S8;
 const FOUND_LINE: f32 = 16.;
 pub(super) const WELCOME_HEIGHT: f32 = 474. + FOUND_GAP + FOUND_LINE;
-const CARD_HEIGHT: f32 = 180.;
-const CARD_WELL: f32 = 42.;
-const CARD_LINE: f32 = 16.;
 // How many sessions the welcome offers to reopen, and from how many on it
 // says how many there are in all.
 const RECENT: usize = 5;
@@ -84,8 +79,9 @@ pub struct Welcome {
     pretend: Option<[bool; 2]>,
 }
 
-// The buttons of a card in the pane are the large step: the one thing the
-// pane offers, with room round it. Their keys are in their tooltips.
+// The buttons of a card in the pane are the state bar's: the same size, in
+// the same place at its foot, so the way back never moves between a tab
+// that is asleep and one that exited. Their keys are on them.
 fn card_button(
     id: impl Into<ElementId>,
     label: &str,
@@ -93,7 +89,7 @@ fn card_button(
     kind: Kind,
     t: &Tokens,
 ) -> Stateful<Div> {
-    key_button_with(id, label, combo, kind, Size::Lg, false, t)
+    key_button_with(id, label, combo, kind, Size::Md, false, t)
 }
 
 impl Welcome {
@@ -276,14 +272,13 @@ impl Workspace {
         state_bar(None, words, Some(buttons.into_any_element()), t)
     }
 
-    // A sleeping, exited or failed tab: what it is, where, what happened,
-    // and the way back. Never more than one filled button.
-    pub(super) fn render_card(
-        &self,
-        mode: SidebarMode,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    // A sleeping, exited or failed tab with more to say than the bar has
+    // room for: what happened, its last output or why, and the way back.
+    // The header already names the tab, its program, its folder and its
+    // note, so the card doesn't say them again. It is the state bar grown
+    // upward: as wide, on the same foot (card_dock), with its buttons on
+    // the right where the bar's are. Never more than one filled button.
+    pub(super) fn render_card(&self, cx: &mut Context<Workspace>) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let Some(tab) = self.kennel.tab() else {
             return Empty.into_any_element();
@@ -295,9 +290,6 @@ impl Workspace {
             (words, true) => (words, t.danger_text),
             (words, false) => (words, t.text_primary),
         };
-        let width = px(CARD)
-            .min(self.pane_width(mode, window) - px(2. * S24))
-            .max(px(CARD_MIN));
         let missing = match &tab.status {
             Status::Failed(message) => missing_program(message),
             _ => None,
@@ -360,73 +352,57 @@ impl Workspace {
             card_button("card-agents", "Set Up Agents", &key, Kind::Primary, &t)
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         });
-        // The meta line's room for the path, from average advances: the
-        // program and its separator take the rest.
-        let program = crate::names::program(&tab.spec).to_string();
-        let path = tilde(&tab.spec.cwd, &self.kennel.home);
-        let words = program.len() + 3;
-        let path_room = width - px(2. * S24) - px(6.5 * words as f32);
-        let path_chars = (path_room / px(MONO_AVG)).floor().max(8.) as usize;
-        let shown = start(&path, path_chars);
-        let shortened = shown != path;
-        // The card leads with what is new, what happened; the tab's name
-        // and mark are in the header and the sidebar already.
         div()
             .flex()
             .flex_col()
             .flex_none()
-            .w(width)
-            .p(px(S24))
+            .w_full()
+            .max_w(px(CARD))
+            .pt(px(S16))
+            .pl(px(S16))
+            .pr(px(S8))
             .rounded(px(R_LG))
-            .bg(t.raised)
-            .shadow(t.shadow(Elevation::Raised))
+            .bg(t.overlay)
+            .shadow(t.shadow(Elevation::Popover))
             .child(
+                // The words keep S16 from both edges, as the bar's do; the
+                // buttons below sit S8 from the right, as the bar's do.
                 div()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Title)
-                    .text_color(state.1)
-                    .child(state.0),
-            )
-            .child(
-                div()
-                    .id("card-meta")
-                    .mt(px(S4))
                     .flex()
-                    .items_center()
-                    .gap(px(S6))
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(program)
-                    .child(div().child("·"))
-                    .child(div().min_w_0().truncate().typ(Type::Mono).child(shown))
-                    .when(shortened, |el| {
-                        el.tooltip(tooltip(path.clone(), None))
-                            .tooltip_show_delay(tooltip_delay())
+                    .flex_col()
+                    .pr(px(S8))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::BodyStrong)
+                            .text_color(state.1)
+                            .child(state.0),
+                    )
+                    // Asleep without you asking: say so, so it doesn't look
+                    // like a crash.
+                    .when_some(tab.slept.map(|s| s.describe()), |el, slept| {
+                        el.child(
+                            div()
+                                .mt(px(S4))
+                                .typ(Type::Small)
+                                .text_color(t.text_secondary)
+                                .child(slept),
+                        )
+                    })
+                    .when_some(detail, |el, detail| {
+                        el.child(div().mt(px(S12)).child(detail))
                     }),
             )
-            // Flush with the state, which no glyph hangs before.
-            .children(self.card_note(tab, -S8, &t))
-            // Asleep without you asking: say so, so it doesn't look like a
-            // crash.
-            .when_some(tab.slept.map(|s| s.describe()), |el, slept| {
-                el.child(
-                    div()
-                        .mt(px(S12))
-                        .typ(Type::Small)
-                        .text_color(t.text_secondary)
-                        .child(slept),
-                )
-            })
-            .when_some(detail, |el, detail| {
-                el.child(div().mt(px(S16)).child(detail))
-            })
             .child(
                 div()
-                    .mt(px(S24))
                     .flex()
                     .flex_wrap()
-                    .gap(px(S8))
+                    .items_center()
+                    .justify_end()
+                    .gap(px(S4))
+                    .min_h(px(BAR_H))
+                    .py(px(S8))
                     .children(setup)
                     .child(wake)
                     .children(stay)
@@ -1219,19 +1195,27 @@ fn failure(message: &str, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-// How tall a tab's card stands, near enough to place it before layout.
-pub(super) fn card_height(tab: &Tab) -> f32 {
-    let lines = match &tab.status {
-        Status::Exited { last_lines, .. } => {
-            let said = last_lines.iter().filter(|l| !l.trim().is_empty()).count();
-            said.min(LAST_LINES)
-        }
-        _ => 0,
-    };
-    match lines {
-        0 => CARD_HEIGHT,
-        n => CARD_HEIGHT + CARD_WELL + CARD_LINE * n as f32,
-    }
+// Where a card stands in its pane: on the state bar's foot, S16 above the
+// pane's bottom, growing upward as it has more to say. A card taller than
+// the pane scrolls, from its top.
+pub(super) fn card_dock(card: AnyElement) -> Stateful<Div> {
+    div()
+        .id("card-dock")
+        .absolute()
+        .inset_0()
+        .overflow_y_scroll()
+        .child(
+            div()
+                .min_h_full()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .items_center()
+                .pt(px(S24))
+                .pb(px(S16))
+                .px(px(S16))
+                .child(card),
+        )
 }
 
 // The last lines a program printed before it exited, in an inset well. A

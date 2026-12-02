@@ -8,6 +8,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Added
 
+- With the sidebar hidden, the show sidebar button carries a small dot in the waiting color
+  while any tab waits on you, and its name says how many.
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents Kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
@@ -54,6 +56,14 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Changed
 
+- An asleep or exited tab offers Wake once, in the bar or card at the foot of its pane: the
+  pane header no longer has a second wake button. The wake key still works.
+- The card for an exited or failed tab is the state bar grown upward: it sits on the bar's
+  foot, as wide as the bar, says what happened and the last output, and keeps its buttons on
+  the right where the bar's are. It no longer repeats the program, folder and note the pane
+  header shows.
+- The layout map in a split's pane headers marks the pane with the keys in the text color
+  instead of orange, so orange stays for tabs waiting on you.
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
   Start menu, Task Manager, Scoop and winget say Kennel. Installing over kennel.app, with
