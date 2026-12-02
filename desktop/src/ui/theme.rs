@@ -2033,13 +2033,19 @@ mod tests {
     // (site/app/globals.css), so its solid colors are the ones derive
     // gives, the fills flattened onto the sidebar as the app draws them.
     // The light primary button is the site's orange this way: a
-    // screenshot of it in Display P3 reads #a0561c, the same #a85400.
+    // screenshot of it in Display P3 reads #a0561c, the same #a85400. The
+    // logos' colors there are logos.rs's
+    // the_site_draws_the_logos_as_the_app_does. Only a crate packaged
+    // without the site skips this; a checkout whose site lost the file
+    // fails.
     #[test]
     fn the_site_wears_the_apps_colors() {
-        let css = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../site/app/globals.css");
-        let Ok(css) = std::fs::read_to_string(css) else {
+        let site = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../site");
+        if !site.is_dir() {
             return;
-        };
+        }
+        let css = std::fs::read_to_string(site.join("app/globals.css"))
+            .expect("site/app/globals.css, which the site's drawings of the app read");
         let drawings = &css[css.find("--app-side").unwrap()..];
         let (light, dark) = drawings.split_at(drawings.find(".dark {").unwrap());
         for (block, id) in [(light, "kennel-light"), (dark, "kennel")] {
