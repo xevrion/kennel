@@ -1730,7 +1730,9 @@ fn slid_in(
             .relative()
             .when(slide.ring == Some(i), |el| el.child(focus_ring(R_SM, t)))
             .on_key_down(move |event, window, cx| {
-                if let Some(to) = segment_step(&event.keystroke, i, stops.len()) {
+                // Only the segments drawn this frame: a control that just
+                // lost some still has their handles until it is laid out.
+                if let Some(to) = segment_step(&event.keystroke, i, count.min(stops.len())) {
                     window.focus(&stops[to], cx);
                     cx.stop_propagation();
                 }

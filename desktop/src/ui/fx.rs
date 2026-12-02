@@ -630,10 +630,17 @@ impl Fx {
     // its first layout there are none, and its segments are tab stops of
     // their own for that one frame.
     pub fn stops(&mut self, key: SlideKey, cx: &App) -> Vec<FocusHandle> {
-        let laid = self.laid.borrow().get(&key).map_or(0, Vec::len);
+        let laid = self.laid.borrow().get(&key).map(Vec::len);
         let stops = self.stops.entry(key).or_default();
-        while stops.len() < laid {
+        while stops.len() < laid.unwrap_or(0) {
             stops.push(cx.focus_handle());
+        }
+        // A control laid out with fewer segments (a workspace deleted)
+        // drops their handles, so the arrows never send the keys to one
+        // nothing draws. A layout forgotten (forget_thumbs) keeps them, so
+        // the keys can come back to a segment when a dialog closes.
+        if let Some(laid) = laid {
+            stops.truncate(laid);
         }
         stops.clone()
     }
@@ -1047,7 +1054,12 @@ mod tests {
         let mut texts = Vec::new();
         for entry in std::fs::read_dir(&ui).unwrap() {
             let path = entry.unwrap().path();
-            if path.file_name().is_some_and(|name| name != "fx.rs") {
+            // The views only: fx.rs and the focus tests name keys too.
+            let view = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name != "fx.rs" && !name.ends_with("_tests.rs"));
+            if view {
                 texts.push(std::fs::read_to_string(&path).unwrap());
             }
         }

@@ -9,11 +9,13 @@ use gpui_kit::{Point, point};
 use super::style::px;
 
 use super::confirm::{ConfirmDialog, HOLD};
+use super::fx::SlideKey;
 use super::headless::Headless;
 use super::keyboard::TabClaim;
 use super::workspace::Overlay;
 use crate::app::Confirm;
 use crate::platform;
+use crate::prefs::ThemeChoice;
 
 fn claim(h: &mut Headless, forward: bool) -> TabClaim {
     h.read(|this, window, cx| this.tab_claim(forward, window, cx))
@@ -701,4 +703,84 @@ fn a_segmented_control_is_one_stop_with_the_arrows_inside_it() {
     assert!(!modes.contains(&h.focused().as_str()), "{}", h.focused());
     h.press("shift-tab");
     assert_eq!(h.focused(), "control:Dark");
+}
+
+// Where the ring is drawn on the theme mode control this frame: the
+// segment the keys are on, while the keyboard put them there.
+fn mode_ring(h: &mut Headless) -> Option<usize> {
+    h.window.update(|this, window, cx| {
+        let chosen = [ThemeChoice::System, ThemeChoice::Light, ThemeChoice::Dark]
+            .iter()
+            .position(|&c| c == this.prefs.theme);
+        this.slide(SlideKey::Mode, chosen, window, cx).ring
+    })
+}
+
+// With the chosen segment in the middle, tab leaves from whichever
+// segment the keys are on rather than stopping at the chosen one on its
+// way out, and shift-tab comes back to the chosen one. The ring goes
+// with the arrows.
+#[test]
+fn tab_leaves_a_segmented_control_from_any_segment() {
+    let mut h = Headless::new();
+    h.bring_front();
+    h.steps("settings");
+    h.window.draw();
+    h.tab_to("control:System");
+    assert_eq!(mode_ring(&mut h), Some(0));
+    h.press("right");
+    assert_eq!(h.focused(), "control:Light");
+    assert_eq!(mode_ring(&mut h), Some(1));
+    h.press("space");
+    assert_eq!(h.read(|this, _, _| this.prefs.theme), ThemeChoice::Light);
+    h.window.draw();
+    h.press("home");
+    assert_eq!(h.focused(), "control:System");
+    assert_eq!(mode_ring(&mut h), Some(0));
+    h.press("tab");
+    let after = h.focused();
+    assert!(!after.starts_with("control:System"), "{after}");
+    assert!(
+        !["control:Light", "control:Dark"].contains(&after.as_str()),
+        "{after}"
+    );
+    h.press("shift-tab");
+    assert_eq!(h.focused(), "control:Light");
+    assert_eq!(mode_ring(&mut h), Some(1));
+}
+
+// A control that loses a segment, as the workspace strip does when a
+// workspace is deleted, keeps its arrows on the segments still drawn.
+#[test]
+fn the_arrows_stay_on_a_segmented_control_that_lost_a_segment() {
+    let mut h = Headless::new();
+    h.steps("new-workspace=a,new-workspace=b");
+    h.window.draw();
+    let count = |h: &mut Headless| h.read(|this, _, _| this.kennel.spaces.len());
+    assert_eq!(count(&mut h), 3);
+    h.window.update(|this, _, cx| {
+        assert!(this.kennel.delete_workspace(2));
+        cx.notify();
+    });
+    h.window.draw();
+    assert_eq!(count(&mut h), 2);
+    let names: Vec<String> = h.read(|this, _, _| {
+        this.kennel
+            .spaces
+            .iter()
+            .map(|s| format!("control:{}", s.name))
+            .collect()
+    });
+    h.window.update(|this, window, cx| {
+        let stops = this.fx.stops(SlideKey::Workspaces, cx);
+        window.focus(&stops[0], cx);
+    });
+    h.window.draw();
+    assert_eq!(h.focused(), names[0]);
+    h.press("end");
+    assert_eq!(h.focused(), names[1]);
+    h.press("right");
+    assert_eq!(h.focused(), names[1]);
+    h.press("left");
+    assert_eq!(h.focused(), names[0]);
 }
