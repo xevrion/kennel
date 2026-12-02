@@ -2062,7 +2062,7 @@ mod tests {
             note: None,
             pinned: false,
             screen: None,
-            brake,
+            brake: brake.map(kennel::state::Brake::five_hour),
             forked_from: None,
             not_run: None,
             workspace: None,

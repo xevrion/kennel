@@ -391,7 +391,7 @@ fn stand_in_brake(account: &Path) -> Step {
     if let Err(err) = turn(&quiet, "q", 0, 2_000) {
         return fail(format!("couldn't write a transcript: {err}"));
     }
-    let limit = brake::limit(Some(BRAKE_AT), None, false);
+    let limit = Some((BRAKE_AT, brake::Why::Tab));
     let mut book = Book::new(Provider::Claude);
     let started = Instant::now();
     for round in 1..=50 {
@@ -401,7 +401,7 @@ fn stand_in_brake(account: &Path) -> Step {
         book.refresh(account, 0, now);
         let from = now - 5 * 3600;
         let share = share::share(book.spent_by(&burner, from), book.spent(from), ACCOUNT_USED);
-        if let Some(hit) = brake::over_share(share, limit) {
+        if let Some(hit) = brake::over_share(share, limit, kennel::state::BrakeWindow::FiveHour) {
             return Step {
                 name: "Brake",
                 passed: true,

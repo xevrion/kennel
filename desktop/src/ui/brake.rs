@@ -10,6 +10,7 @@ use kennel::launch::{self, Roots};
 use kennel::provider::Provider;
 use kennel::sessions;
 use kennel::share::{self, Book, FIVE_HOURS, WEEK};
+use kennel::state::{Brake, BrakeWindow};
 use kennel::term::Activity;
 use kennel::text::fit;
 use serde_json::Value;
@@ -76,6 +77,22 @@ impl Shares {
             week: live(self.week, self.week_until),
             ..self
         }
+    }
+
+    // The share of the window a brake goes by.
+    pub fn of(self, window: BrakeWindow) -> Option<f64> {
+        match window {
+            BrakeWindow::FiveHour => self.five,
+            BrakeWindow::Weekly => self.week,
+        }
+    }
+}
+
+// What a brake's window goes by in Limits, and how long it lasts.
+fn span_of(window: BrakeWindow) -> Span {
+    match window {
+        BrakeWindow::FiveHour => Span::Five,
+        BrakeWindow::Weekly => Span::Week,
     }
 }
 
@@ -418,9 +435,19 @@ impl Workspace {
     }
 
     // The brake that holds the tab now, if any.
-    pub(super) fn brake_of(&self, tab: &Tab) -> Option<(u8, Why)> {
+    pub(super) fn brake_of(&self, tab: &Tab) -> Option<(Brake, Why)> {
         self.account_of(tab)?;
         brake::limit(tab.spec.brake, self.prefs.away_brake, self.away())
+    }
+
+    // The windows of brake::WINDOWS the tab's account reports, in that
+    // order, for the tab menu: a brake on a window the account doesn't
+    // have would never stop it. None until kennel has figures for the
+    // account at all.
+    pub(super) fn brake_windows(&self, tab: &Tab) -> Option<Vec<BrakeWindow>> {
+        let (provider, root) = self.account_of(tab)?;
+        let limits = self.account_limits(provider, &root)?;
+        Some(brake_windows(limits))
     }
 
     // Whether kennel keeps from typing into the tab for you. The reserve
@@ -442,7 +469,19 @@ impl Workspace {
     fn brake_hit(&self, tab: &Tab, yours: bool, now: i64) -> Option<Hit> {
         let (provider, root) = self.account_of(tab)?;
         let share = self.shown_shares(tab.id, now).filter(|s| s.fresh);
-        let own = brake::over_share(share.and_then(|s| s.five), self.brake_of(tab));
+        let own = tab.spec.brake.and_then(|b| {
+            let of = share.and_then(|s| s.of(b.window));
+            brake::over_share(of, Some((b.at, Why::Tab)), b.window)
+        });
+        let away = self
+            .prefs
+            .away_brake
+            .filter(|_| self.away())
+            .and_then(|at| {
+                let five = share.and_then(|s| s.five);
+                brake::over_share(five, Some((at, Why::Away)), BrakeWindow::FiveHour)
+            });
+        let own = brake::over_brakes(own, away);
         let used = fresh_used(self.account_limits(provider, &root), now);
         let looped = self.watch.loops.get(&tab.id).copied();
         let looped = looped.filter(|_| self.prefs.loop_stop);
@@ -483,9 +522,10 @@ impl Workspace {
             return false;
         };
         let share = self.watch.shares.get(&id).filter(|s| s.fresh);
-        self.brake_of(tab).is_some()
-            && self.watch.brakes.get(id).is_none()
-            && share.and_then(|s| s.five).is_none()
+        let Some((brake, _)) = self.brake_of(tab) else {
+            return false;
+        };
+        self.watch.brakes.get(id).is_none() && share.and_then(|s| s.of(brake.window)).is_none()
     }
 
     // An esc from the brake is on its way through: the turn it ends is the
@@ -510,7 +550,7 @@ impl Workspace {
     }
 
     // The tab menu's brake, or none.
-    pub(super) fn set_brake(&mut self, id: u64, at: Option<u8>, cx: &mut Context<Workspace>) {
+    pub(super) fn set_brake(&mut self, id: u64, at: Option<Brake>, cx: &mut Context<Workspace>) {
         let Some(tab) = self.kennel.by_id_mut(id) else {
             return;
         };
@@ -519,8 +559,11 @@ impl Workspace {
         self.watch.brakes.forget(id);
         self.save(cx);
         match at {
-            Some(at) => self.done(
-                format!("Kennel stops {name} at about {at}% of your 5-hour window"),
+            Some(Brake { at, window }) => self.done(
+                format!(
+                    "Kennel stops {name} at about {at}% of your {} window",
+                    brake::window_name(window)
+                ),
                 cx,
             ),
             None => self.done(format!("No brake on {name}"), cx),
@@ -608,11 +651,18 @@ impl Workspace {
     }
 
     // Reads what the accounts' transcripts gained in the 5-hour window, and
-    // while the popover shows them in the week too, in the background; then
-    // works out the shares and checks the brakes and the 80% alerts.
+    // in the week too while the popover shows them or a tab with a weekly
+    // brake works, in the background; then works out the shares and checks
+    // the brakes and the 80% alerts.
     pub(super) fn read_shares(&mut self, cx: &mut Context<Workspace>) {
         self.read_span(Span::Five, cx);
-        if matches!(self.overlay, Some(Overlay::Usage)) {
+        let weekly = self.kennel.tabs.iter().any(|tab| {
+            tab.spec
+                .brake
+                .is_some_and(|b| b.window == BrakeWindow::Weekly)
+                && self.spending(tab, cx)
+        });
+        if weekly || matches!(self.overlay, Some(Overlay::Usage)) {
             self.read_span(Span::Week, cx);
         }
     }
@@ -880,14 +930,14 @@ impl Workspace {
                 }
                 Span::Week => {
                     shares.week = share;
+                    shares.fresh = fresh;
                     shares.week_until = until;
                 }
             }
             changed |= *shares != before;
         }
-        if span == Span::Five {
-            self.check_brakes(cx);
-        }
+        // A weekly brake is checked once the week is read too.
+        self.check_brakes(cx);
         self.check_alerts(cx);
         if changed {
             cx.notify();
@@ -916,10 +966,11 @@ impl Workspace {
                 continue;
             }
             let limits = self.account_limits(provider, &root);
-            let resets_at = window(limits, FIVE, FIVE_HOURS, now)
+            let span = span_of(hit.map_or(BrakeWindow::FiveHour, |h| h.window));
+            let resets_at = window(limits, span.name(), span.length(), now)
                 .2
                 .filter(|at| *at > now)
-                .unwrap_or(now + FIVE_HOURS);
+                .unwrap_or(now + span.length());
             let working = tab.running() && tab.activity == Activity::Working;
             if let Some(stop) = self.watch.brakes.check(tab.id, hit, working, resets_at) {
                 trips.push((tab.id, stop));
@@ -976,7 +1027,7 @@ impl Workspace {
         // What it had used by the time it stopped, which an agent slow to
         // stop took past the brake. The reserve and the loop stop go by
         // other figures, said as they were.
-        let now = self.watch.shares.get(&id).and_then(|s| s.five);
+        let now = self.watch.shares.get(&id).and_then(|s| s.of(trip.window));
         let trip = match trip.why {
             Why::Tab | Why::Away => Trip {
                 share: now.map_or(trip.share, |now| now.max(trip.share)),
@@ -1100,15 +1151,27 @@ impl Workspace {
                 }
             });
         }
-        let at = tab.spec.brake?;
+        let brake = tab.spec.brake?;
+        let words = brake::label(brake);
+        // Kept from a file or a set, on a window this account doesn't
+        // report: it stays, and says it can't stop the tab.
+        if self
+            .brake_windows(tab)
+            .is_some_and(|windows| !windows.contains(&brake.window))
+        {
+            return Some(format!(
+                "{words} can't stop this tab: {}",
+                brake::missing(brake.window)
+            ));
+        }
         if let Some(why) = self.watch.unread.get(&tab.id) {
-            return Some(format!("Brake at {at}% can't measure this tab: {why}"));
+            return Some(format!("{words} can't measure this tab: {why}"));
         }
         let share = self.shown_shares(tab.id, now);
         match share {
-            Some(s) if s.fresh && s.five.is_some() => Some(format!("Brake at {at}%")),
-            _ if tab.running() => Some(format!("Brake at {at}%, waiting for a usage report")),
-            _ => Some(format!("Brake at {at}%")),
+            Some(s) if s.fresh && s.of(brake.window).is_some() => Some(words),
+            _ if tab.running() => Some(format!("{words}, waiting for a usage report")),
+            _ => Some(words),
         }
     }
 
@@ -1169,6 +1232,17 @@ pub(super) fn forecast_note(out: i64, resets_at: i64, now: i64) -> String {
         clock::clock(time(out), time(now)),
         usage::how_long(resets_at - out)
     )
+}
+
+// The windows of brake::WINDOWS an account's limits name, in that order.
+pub(super) fn brake_windows(limits: &Limits) -> Vec<BrakeWindow> {
+    brake::WINDOWS
+        .into_iter()
+        .filter(|w| {
+            let name = span_of(*w).name();
+            limits.limits.iter().any(|l| l.name == name)
+        })
+        .collect()
 }
 
 // Where a window of the account starts, how full it is (None once it has
@@ -1315,12 +1389,46 @@ mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
         ASK_WAIT, Ask, FIVE, FIVE_HOURS, FRESH, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, Watch,
-        claim, earlier_in_window, fresh_used, full_windows, read, remember, seed_earlier, sooner,
-        take_found, window, window_words,
+        brake_windows, claim, earlier_in_window, fresh_used, full_windows, read, remember,
+        seed_earlier, sooner, take_found, window, window_words,
     };
     use crate::brake;
     use crate::brake::Why;
     use crate::prefs;
+    use kennel::state::BrakeWindow;
+
+    fn limits_named(names: &[&str]) -> Limits {
+        Limits {
+            limits: names
+                .iter()
+                .map(|name| Limit {
+                    name: name.to_string(),
+                    window: Window {
+                        used: 7.,
+                        resets_at: None,
+                    },
+                })
+                .collect(),
+            as_of: 0,
+            plan: None,
+            stale: false,
+        }
+    }
+
+    // The brake goes by the windows an account reports that kennel works a
+    // share out in: the 5-hour one and the week, never a model's week or a
+    // month, which have no share to stop a tab at.
+    #[test]
+    fn a_brake_is_offered_on_the_windows_the_account_reports() {
+        use BrakeWindow::{FiveHour, Weekly};
+        assert_eq!(brake_windows(&limits_named(&["Weekly"])), [Weekly]);
+        assert_eq!(
+            brake_windows(&limits_named(&["Weekly", "5 h", "Weekly Fable"])),
+            [FiveHour, Weekly]
+        );
+        assert_eq!(brake_windows(&limits_named(&["5 h"])), [FiveHour]);
+        assert_eq!(brake_windows(&limits_named(&["Monthly"])), []);
+    }
     use crate::usage::{Limit, Window};
     use kennel::provider::Provider;
     use std::collections::{HashMap, HashSet};
@@ -1589,8 +1697,9 @@ mod tests {
         let share = share_of(&ran);
         assert_eq!(share, Some(20.));
         let brake = Some((15, Why::Tab));
-        assert!(crate::brake::over_share(share, brake).is_some());
-        assert!(crate::brake::over_share(Some(5.), brake).is_none());
+        let five = BrakeWindow::FiveHour;
+        assert!(crate::brake::over_share(share, brake, five).is_some());
+        assert!(crate::brake::over_share(Some(5.), brake, five).is_none());
         assert_eq!(ran[&8], [d]);
     }
 

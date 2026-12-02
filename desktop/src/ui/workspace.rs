@@ -1106,6 +1106,10 @@ impl Workspace {
             self.read_earlier(menu, cx);
             menu.prompts = self.prefs.prompts.clone();
             menu.undo = self.prefs.undo;
+            menu.brake_windows = menu
+                .tab()
+                .and_then(|id| self.kennel.by_id(id))
+                .and_then(|tab| self.brake_windows(tab));
         }
         if matches!(overlay, Overlay::Settings(_)) {
             self.reload_agents(cx);

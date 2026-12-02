@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kennel::paths::tilde;
+use kennel::state::BrakeWindow;
 use kennel::text::{fit, visible};
 use kennel::{folders, launch, spaces, state};
 use serde::{Deserialize, Serialize};
@@ -112,8 +113,12 @@ pub struct Tab {
     // Its share of the account's 5-hour window, in whole percent, once
     // kennel has worked it out.
     pub share: Option<u8>,
-    // The tab's own brake, in percent of the 5-hour window.
+    // The tab's own brake, in percent of the window in brake_window.
     pub brake: Option<u8>,
+    // The window that brake goes by, "five_hour" or "weekly". Missing from
+    // a kennel from before weekly brakes, whose brakes are all five_hour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brake_window: Option<BrakeWindow>,
     // A brake stopped it, and the window has not started over since.
     pub braked: bool,
     // The tab with the keys: the one the window shows, or in a split the
@@ -331,7 +336,8 @@ pub fn from_file(dir: &Path, state: State) -> Vec<Tab> {
             asks: None,
             unseen: false,
             share: None,
-            brake: spec.brake,
+            brake: spec.brake.map(|b| b.at),
+            brake_window: spec.brake.map(|b| b.window),
             braked: false,
             active: index == saved.active,
             pinned: spec.pinned,
@@ -627,6 +633,7 @@ mod tests {
             unseen: false,
             share: None,
             brake: None,
+            brake_window: None,
             braked: false,
             active: false,
             pinned: false,

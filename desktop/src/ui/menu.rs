@@ -8,6 +8,7 @@ use kennel::folders::{self, Group, Slot};
 use kennel::launch;
 use kennel::sets;
 use kennel::spaces::Side;
+use kennel::state::{Brake, BrakeWindow};
 use kennel::text::fit;
 
 use super::branches::Branches;
@@ -106,10 +107,16 @@ enum Item {
     WhoWrote,
     CopyFilePath,
     // The tab's brake (brake.rs), as it is now, which opens the choices as
-    // a submenu; then each share it can stop at, and none.
-    BrakeMenu(Option<u8>),
-    BrakeAt(u8),
+    // a submenu; then each share of each window it can stop at, and none.
+    // Before kennel has the account's figures it says the choices wait for
+    // them, and a brake kept on a window the account doesn't report says
+    // it can't stop the tab.
+    BrakeMenu(Option<Brake>),
+    BrakeAt(Brake),
     BrakeOff,
+    BrakeWaiting,
+    BrakeNoWindow,
+    BrakeMissing(BrakeWindow),
     // "Notifications", which opens as a submenu, saying whether the tab is
     // snoozed now: watching its output, then snoozing it (ui/snooze.rs),
     // each snooze by its place in attention::SNOOZES, until you open it,
@@ -256,9 +263,14 @@ impl Item {
             Item::WhoWrote => "Who wrote this?".into(),
             Item::CopyFilePath => "Copy path".into(),
             Item::BrakeMenu(None) => SET_A_BRAKE.into(),
-            Item::BrakeMenu(Some(at)) => format!("Brake at {at}%"),
-            Item::BrakeAt(at) => format!("Stop at {at}% of my 5-hour window"),
+            Item::BrakeMenu(Some(brake)) => brake::label(brake),
+            Item::BrakeAt(Brake { at, window }) => {
+                format!("Stop at {at}% of my {} window", brake::window_name(window))
+            }
             Item::BrakeOff => "No brake".into(),
+            Item::BrakeWaiting => "Brakes show once this account's limits are known".into(),
+            Item::BrakeNoWindow => "This account has no 5-hour or weekly window".into(),
+            Item::BrakeMissing(window) => format!("Can't stop it: {}", brake::missing(window)),
             Item::NotifyMenu(_) => "Notifications".into(),
             Item::SnoozeFor(i) => match attention::SNOOZES.get(i).map(|d| d.as_secs() / 60) {
                 Some(60) => "Snooze for 1 hour".into(),
@@ -417,7 +429,11 @@ impl Item {
             Item::OpenFile => "icons/file.svg",
             Item::WhoWrote => assets::HISTORY,
             Item::CopyFilePath => "icons/copy.svg",
-            Item::BrakeMenu(_) | Item::BrakeAt(_) => "icons/pause.svg",
+            Item::BrakeMenu(_)
+            | Item::BrakeAt(_)
+            | Item::BrakeWaiting
+            | Item::BrakeNoWindow
+            | Item::BrakeMissing(_) => "icons/pause.svg",
             Item::BrakeOff => "icons/play.svg",
             Item::SnoozeFor(_) | Item::SnoozeOpened => "icons/alarm-clock.svg",
             Item::NotifyMenu(_) => "icons/bell.svg",
@@ -459,7 +475,10 @@ impl Item {
     // it, like the account a tab is on: never picked, but read in full,
     // not greyed out as a line that can't be used now.
     fn says_where(self) -> bool {
-        matches!(self, Item::AccountOn(_))
+        matches!(
+            self,
+            Item::AccountOn(_) | Item::BrakeWaiting | Item::BrakeNoWindow | Item::BrakeMissing(_)
+        )
     }
 
     fn danger(self) -> bool {
@@ -822,14 +841,34 @@ fn space_entries(kennel: &Kennel) -> Vec<Entry> {
     entries
 }
 
-// Each share the brake can stop a tab at, the one it has left out, then
-// none when it has one.
-fn brake_entries(now: Option<u8>) -> Vec<Entry> {
-    let mut entries: Vec<Entry> = brake::CHOICES
-        .iter()
-        .filter(|&&at| Some(at) != now)
-        .map(|&at| Some((Item::BrakeAt(at), true)))
-        .collect();
+// Each share the brake can stop a tab at, in each window its account
+// reports (`windows`, none until kennel has its figures), the one it has
+// left out, then none when it has one. A brake on a window the account
+// doesn't report comes first, saying it can't stop the tab.
+fn brake_entries(now: Option<Brake>, windows: Option<&[BrakeWindow]>) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = Vec::new();
+    let missing = now.filter(|b| windows.is_some_and(|w| !w.contains(&b.window)));
+    if let Some(brake) = missing {
+        entries.extend([Some((Item::BrakeMissing(brake.window), false)), None]);
+    }
+    match windows {
+        None => entries.push(Some((Item::BrakeWaiting, false))),
+        Some([]) => entries.push(Some((Item::BrakeNoWindow, false))),
+        Some(windows) => {
+            for (i, &window) in windows.iter().enumerate() {
+                if i > 0 {
+                    entries.push(None);
+                }
+                entries.extend(
+                    brake::CHOICES
+                        .iter()
+                        .map(|&at| Brake { at, window })
+                        .filter(|&brake| Some(brake) != now)
+                        .map(|brake| Some((Item::BrakeAt(brake), true))),
+                );
+            }
+        }
+    }
     if now.is_some() {
         entries.extend([None, Some((Item::BrakeOff, true))]);
     }
@@ -1025,6 +1064,10 @@ pub struct Menu {
     // Whether undo keeps copies, as the settings said when the menu opened
     // (open_overlay): a tab's menu offers "Undo changes…" only then.
     pub(super) undo: bool,
+    // The windows the tab's account reports, which its brake can go by,
+    // as kennel knew them when the menu opened (open_overlay); None until
+    // it has the account's figures.
+    pub(super) brake_windows: Option<Vec<BrakeWindow>>,
     // Whether the tab's folder is there (tab_entries).
     there: OnceCell<bool>,
     // The press that opened it, until its button goes up: let go over a
@@ -1156,6 +1199,7 @@ impl Menu {
             _earlier: Task::ready(()),
             prompts: Vec::new(),
             undo: true,
+            brake_windows: None,
             there: OnceCell::new(),
             opened_by: None,
         }
@@ -1166,6 +1210,14 @@ impl Menu {
         Menu {
             opened_by: Some((button, at)),
             ..self
+        }
+    }
+
+    // The one tab its menu is for, if it is one tab's.
+    pub(super) fn tab(&self) -> Option<u64> {
+        match self.target {
+            Target::Tab(id) => Some(id),
+            _ => None,
         }
     }
 
@@ -1236,7 +1288,7 @@ impl Menu {
     // The lines of the submenu that is open, or would open from `sub_of`.
     fn sub_entries(&self, kennel: &Kennel, branches: &Branches) -> Vec<Entry> {
         if let Item::BrakeMenu(now) = self.sub_of {
-            return brake_entries(now);
+            return brake_entries(now, self.brake_windows.as_deref());
         }
         if self.sub_of == Item::PromptsMenu {
             return prompt_entries(&self.prompts);
@@ -1691,6 +1743,33 @@ impl Workspace {
         self.open_overlay(Overlay::Menu(menu), window, cx);
     }
 
+    // The demo step `brake-menu`: the active tab's more menu with its
+    // brake line lit and its choices open, for screenshots. The pane header
+    // must have been drawn, for the button it hangs from.
+    #[cfg(debug_assertions)]
+    pub(super) fn demo_brake_menu(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let index = self.kennel.index_of(id);
+        let (Some(index), Some(tab), Some(button)) =
+            (index, self.kennel.by_id(id), self.more_button.get())
+        else {
+            return;
+        };
+        let mut menu = Menu::under(id, button);
+        menu.undo = self.prefs.undo;
+        menu.brake_windows = self.brake_windows(tab);
+        let item = Item::BrakeMenu(tab.spec.brake);
+        menu.selected = tab_entries(&self.kennel, index, menu.undo)
+            .iter()
+            .position(|e| e.is_some_and(|(i, _)| i == item));
+        menu.open_sub(item, &self.kennel, &self.branches);
+        self.open_overlay(Overlay::Menu(menu), window, cx);
+    }
+
     // The demo step `prompts-menu`: the active tab's menu with its saved
     // prompts open, for screenshots.
     #[cfg(debug_assertions)]
@@ -1827,7 +1906,7 @@ impl Workspace {
             Item::AddNote | Item::EditNote => self.start_note(id, window, cx),
             Item::Pin if self.kennel.pin(id, None) => self.save(cx),
             Item::Unpin if self.kennel.unpin(id) => self.save(cx),
-            Item::BrakeAt(at) => self.set_brake(id, Some(at), cx),
+            Item::BrakeAt(brake) => self.set_brake(id, Some(brake), cx),
             Item::BrakeOff => self.set_brake(id, None, cx),
             Item::SnoozeFor(i) => {
                 let until = attention::SNOOZES
@@ -2632,7 +2711,120 @@ mod tests {
     };
     use super::{Line, MenuLook, SubLook, focused_line};
     use kennel::provider::Provider;
-    use kennel::state::TabSpec;
+    use kennel::state::{Brake, BrakeWindow, TabSpec};
+
+    fn kennel() -> Kennel {
+        let missing = "/nonexistent/kennel-state".into();
+        Kennel::load(missing, "/home/me".into(), "/".into()).0
+    }
+
+    // The brake's choices as their lines read, a separator as "-", and
+    // whether each can be picked.
+    fn brake_lines(now: Option<Brake>, windows: Option<&[BrakeWindow]>) -> Vec<(String, bool)> {
+        let kennel = kennel();
+        super::brake_entries(now, windows)
+            .into_iter()
+            .map(|e| match e {
+                Some((item, on)) => (item.label(&kennel, true), on),
+                None => ("-".into(), false),
+            })
+            .collect()
+    }
+
+    fn stops(window: &str) -> Vec<(String, bool)> {
+        [10, 20, 30, 50, 75]
+            .iter()
+            .map(|at| (format!("Stop at {at}% of my {window} window"), true))
+            .collect()
+    }
+
+    // An account that reports only a week gets brakes on the week, and no
+    // 5-hour brake that could never stop the tab.
+    #[test]
+    fn a_weekly_only_account_is_offered_only_weekly_brakes() {
+        let weekly = [BrakeWindow::Weekly];
+        assert_eq!(brake_lines(None, Some(&weekly)), stops("weekly"));
+    }
+
+    // Both windows: the 5-hour choices, a pause, then the weekly ones; the
+    // brake the tab has is left out, and "No brake" ends the list.
+    #[test]
+    fn an_account_with_both_windows_is_offered_both() {
+        let both = [BrakeWindow::FiveHour, BrakeWindow::Weekly];
+        let mut want = stops("5-hour");
+        want.push(("-".into(), false));
+        want.extend(stops("weekly"));
+        assert_eq!(brake_lines(None, Some(&both)), want);
+        let now = Brake {
+            at: 30,
+            window: BrakeWindow::Weekly,
+        };
+        let lines = brake_lines(Some(now), Some(&both));
+        assert!(
+            !lines
+                .iter()
+                .any(|(l, _)| l == "Stop at 30% of my weekly window")
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|(l, _)| l == "Stop at 30% of my 5-hour window")
+        );
+        assert_eq!(lines.last(), Some(&("No brake".into(), true)));
+        assert_eq!(
+            Item::BrakeMenu(Some(now)).label(&kennel(), false),
+            "Brake at 30% · weekly"
+        );
+    }
+
+    // Before kennel has the account's figures it offers no percentage it
+    // can't check, only a line saying why, and still a way to turn a brake
+    // off.
+    #[test]
+    fn with_no_figures_yet_the_brake_offers_nothing_it_cant_check() {
+        let waiting = vec![(
+            "Brakes show once this account's limits are known".to_string(),
+            false,
+        )];
+        assert_eq!(brake_lines(None, None), waiting);
+        let mut with_one = waiting.clone();
+        with_one.extend([("-".into(), false), ("No brake".into(), true)]);
+        assert_eq!(brake_lines(Some(Brake::five_hour(20)), None), with_one);
+        // Figures, but for no window a brake can go by.
+        assert_eq!(
+            brake_lines(None, Some(&[])),
+            [(
+                "This account has no 5-hour or weekly window".to_string(),
+                false
+            )]
+        );
+        // The line saying why is read in full, not greyed out.
+        assert!(Item::BrakeWaiting.says_where());
+    }
+
+    // A 5-hour brake kept in tabs.json on an account that reports only a
+    // week stays as it was, says it can't stop the tab, and the weekly
+    // choices and "No brake" are there to change it.
+    #[test]
+    fn a_saved_five_hour_brake_on_a_weekly_only_account_says_it_cant_stop_it() {
+        let saved = Brake::five_hour(20);
+        let lines = brake_lines(Some(saved), Some(&[BrakeWindow::Weekly]));
+        let mut want = vec![
+            (
+                "Can't stop it: its account has no 5-hour window".to_string(),
+                false,
+            ),
+            ("-".into(), false),
+        ];
+        want.extend(stops("weekly"));
+        want.extend([("-".into(), false), ("No brake".into(), true)]);
+        assert_eq!(lines, want);
+        assert_eq!(
+            Item::BrakeMenu(Some(saved)).label(&kennel(), false),
+            "Brake at 20% · 5-hour"
+        );
+        assert!(Item::BrakeMissing(BrakeWindow::FiveHour).says_where());
+    }
 
     // Saving a folder's tabs as a set sits with moving the folder, not in
     // a group of one, and a menu with a submenu keeps the chevron's column

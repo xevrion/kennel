@@ -44,9 +44,10 @@ Kennel left readable when it starts. On Windows your own `%LOCALAPPDATA%` is clo
 users already. In it:
 
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
-  its brake if you set one, the name of the file that holds its last screen, for a Claude or
-  Codex tab the path of the account folder its session last ran under (`~/.claude`, or where
-  `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed), and for a forked tab whose fork Claude hasn't
+  its brake if you set one (a percent, and whether of the 5-hour window or the week), the
+  name of the file that holds its last screen, for a Claude or Codex tab the path of the
+  account folder its session last ran under (`~/.claude`, or where `CLAUDE_CONFIG_DIR` or
+  `CODEX_HOME` pointed), and for a forked tab whose fork Claude hasn't
   written yet, the id of the session it was forked from; the pane it is in while the window
   is split, and the split's layout (each column's share of the width, where its two panes
   divide, and which pane had the keys); once you make a second workspace, each workspace's

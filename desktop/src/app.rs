@@ -7699,7 +7699,7 @@ mod tests {
         tab(Provider::Shell, api.join("web"), None);
         tab(Provider::Shell, api.clone(), Some("opencode"));
         k.tabs[claude].spec.note = Some("the endpoints".into());
-        k.tabs[claude].spec.brake = Some(40);
+        k.tabs[claude].spec.brake = Some(kennel::state::Brake::five_hour(40));
 
         assert_eq!(k.save_set(&work, " api  set ").unwrap(), "api set");
         assert!(k.save_set(&work, "API SET").is_err());
@@ -7740,7 +7740,7 @@ mod tests {
         );
         assert_eq!(new[3].spec.agent.as_deref(), Some("opencode"));
         assert_eq!(new[0].spec.note.as_deref(), Some("the endpoints"));
-        assert_eq!(new[0].spec.brake, Some(40));
+        assert_eq!(new[0].spec.brake, Some(kennel::state::Brake::five_hour(40)));
         assert_eq!(new[2].spec.cwd, copy.join("web"));
         assert_eq!(opened[0].1.as_deref(), Some("fix the failing test"));
         assert_eq!(opened[2].1.as_deref(), Some("bun run dev"));

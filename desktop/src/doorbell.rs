@@ -1826,6 +1826,7 @@ mod tests {
             unseen: false,
             share: None,
             brake: None,
+            brake_window: None,
             braked: false,
             active: false,
             pinned: false,

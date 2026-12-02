@@ -1,5 +1,5 @@
-// The brake on a tab: once its agent has used about so much of the
-// account's 5-hour window, kennel stops it, first with the key the CLI takes
+// The brake on a tab: once its agent has used about so much of one of the
+// account's windows, the 5-hour or the weekly one, kennel stops it, first with the key the CLI takes
 // as "stop" (esc, for claude and codex alike), then by putting the tab to
 // sleep if the agent goes on working. The session stays on disk, so waking
 // the tab resumes it. Its share comes from kennel::share, laid over the
@@ -14,7 +14,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-// What the tab menu offers, in percent of the 5-hour window.
+use kennel::state::{Brake, BrakeWindow};
+
+// What the tab menu offers, in percent of the window it picks.
 pub const CHOICES: [u8; 5] = [10, 20, 30, 50, 75];
 // What the settings offer for while you're away.
 pub const AWAY_CHOICES: [u8; 4] = [10, 25, 50, 75];
@@ -60,13 +62,49 @@ pub enum Why {
     Loop,
 }
 
+// The windows a brake can go by: the ones kennel works a tab's share out
+// in (ui/brake.rs). An account's other windows (a weekly one per model, a
+// month) have no share to stop a tab at, so no brake is offered on them.
+pub const WINDOWS: [BrakeWindow; 2] = [BrakeWindow::FiveHour, BrakeWindow::Weekly];
+
+// "5-hour", "weekly": a window as the menu and the notes name it, after
+// the usage popover's names for them.
+pub fn window_name(window: BrakeWindow) -> &'static str {
+    match window {
+        BrakeWindow::FiveHour => "5-hour",
+        BrakeWindow::Weekly => "weekly",
+    }
+}
+
+// "Brake at 20% · 5-hour": a tab's brake as its menu and the popover say it.
+pub fn label(brake: Brake) -> String {
+    format!("Brake at {}% · {}", brake.at, window_name(brake.window))
+}
+
+// Why a brake on `window` can't stop a tab whose account doesn't report it.
+pub fn missing(window: BrakeWindow) -> String {
+    format!("its account has no {} window", window_name(window))
+}
+
 // The brake that holds a tab: the lower of its own and, while you're away,
-// the away one.
-pub fn limit(own: Option<u8>, away: Option<u8>, gone: bool) -> Option<(u8, Why)> {
-    let away = away.filter(|_| gone).map(|l| (l, Why::Away));
-    let own = own.map(|l| (l, Why::Tab));
+// the away one, which goes by the 5-hour window. On two windows, its own.
+pub fn limit(own: Option<Brake>, away: Option<u8>, gone: bool) -> Option<(Brake, Why)> {
+    let away = away
+        .filter(|_| gone)
+        .map(|l| (Brake::five_hour(l), Why::Away));
+    let own = own.map(|b| (b, Why::Tab));
     match (own, away) {
-        (Some(o), Some(a)) => Some(if a.0 < o.0 { a } else { o }),
+        (Some(o), Some(a)) if a.0.window == o.0.window && a.0.at < o.0.at => Some(a),
+        (Some(o), _) => Some(o),
+        (None, a) => a,
+    }
+}
+
+// Of the tab's own brake and the away one, the one it is at or over: the
+// lower when it is over both.
+pub fn over_brakes(own: Option<Hit>, away: Option<Hit>) -> Option<Hit> {
+    match (own, away) {
+        (Some(o), Some(a)) => Some(if a.limit < o.limit { a } else { o }),
         (o, a) => o.or(a),
     }
 }
@@ -105,10 +143,17 @@ pub struct Hit {
     // A loop's run, so the same run is not stopped again once you took the
     // tab back from it.
     pub run: Option<u64>,
+    // The window the share is of, which the trip lasts until it resets.
+    // The reserve and the loop stop go by the 5-hour one.
+    pub window: BrakeWindow,
 }
 
-// The tab's share at or over its own brake or the away one.
-pub fn over_share(share: Option<f64>, limit: Option<(u8, Why)>) -> Option<Hit> {
+// The tab's share of `window` at or over its own brake or the away one.
+pub fn over_share(
+    share: Option<f64>,
+    limit: Option<(u8, Why)>,
+    window: BrakeWindow,
+) -> Option<Hit> {
     let (at, why) = limit?;
     let share = share.filter(|_| reached(share, Some(at)))?;
     Some(Hit {
@@ -116,6 +161,7 @@ pub fn over_share(share: Option<f64>, limit: Option<(u8, Why)>) -> Option<Hit> {
         limit: at,
         why,
         run: None,
+        window,
     })
 }
 
@@ -129,6 +175,7 @@ pub fn over_reserve(used: Option<f64>, reserve: Option<u8>) -> Option<Hit> {
         limit: keep,
         why: Why::Reserve,
         run: None,
+        window: BrakeWindow::FiveHour,
     })
 }
 
@@ -183,6 +230,7 @@ pub fn over_loop(run: Option<(u64, u32)>) -> Option<Hit> {
         limit: LOOP_CALLS as u8,
         why: Why::Loop,
         run: Some(run),
+        window: BrakeWindow::FiveHour,
     })
 }
 
@@ -196,6 +244,7 @@ pub struct Trip {
     pub limit: u8,
     pub why: Why,
     pub run: Option<u64>,
+    pub window: BrakeWindow,
     // You typed into the tab or woke it since: it goes on until the window
     // resets.
     pub let_go: bool,
@@ -257,6 +306,7 @@ impl Brakes {
             limit: hit.limit,
             why: hit.why,
             run: hit.run,
+            window: hit.window,
             let_go: false,
         };
         self.trips.insert(tab, trip);
@@ -398,13 +448,14 @@ impl Pace {
 pub fn describe(trip: &Trip, slept: bool) -> String {
     let what = if slept { "Put to sleep" } else { "Stopped" };
     let share = trip.share.floor();
+    let window = window_name(trip.window);
     match trip.why {
         Why::Tab => format!(
-            "{what} at about {share}% of your 5-hour window, its brake is {}%. Its session is kept.",
+            "{what} at about {share}% of your {window} window, its brake is {}%. Its session is kept.",
             trip.limit
         ),
         Why::Away => format!(
-            "{what} at about {share}% of your 5-hour window, the brake for while you're away is {}%. Its session is kept.",
+            "{what} at about {share}% of your {window} window, the brake for while you're away is {}%. Its session is kept.",
             trip.limit
         ),
         Why::Reserve => format!(
@@ -424,7 +475,7 @@ mod tests {
     use super::*;
 
     fn tab_brake(share: Option<f64>, at: u8) -> Option<Hit> {
-        over_share(share, Some((at, Why::Tab)))
+        over_share(share, Some((at, Why::Tab)), BrakeWindow::FiveHour)
     }
 
     #[test]
@@ -445,12 +496,76 @@ mod tests {
 
     #[test]
     fn the_lower_brake_holds_and_the_away_one_only_while_away() {
-        assert_eq!(limit(Some(20), Some(50), true), Some((20, Why::Tab)));
-        assert_eq!(limit(Some(50), Some(25), true), Some((25, Why::Away)));
-        assert_eq!(limit(Some(50), Some(25), false), Some((50, Why::Tab)));
-        assert_eq!(limit(None, Some(25), true), Some((25, Why::Away)));
+        let five = |at| Some(Brake::five_hour(at));
+        let at = |(b, why): (Brake, Why)| (b.at, why);
+        assert_eq!(
+            limit(five(20), Some(50), true).map(at),
+            Some((20, Why::Tab))
+        );
+        assert_eq!(
+            limit(five(50), Some(25), true).map(at),
+            Some((25, Why::Away))
+        );
+        assert_eq!(
+            limit(five(50), Some(25), false).map(at),
+            Some((50, Why::Tab))
+        );
+        assert_eq!(limit(None, Some(25), true).map(at), Some((25, Why::Away)));
         assert_eq!(limit(None, Some(25), false), None);
         assert_eq!(limit(None, None, true), None);
+        // A weekly brake and the away one go by different windows: the
+        // tab's own is the one it has.
+        let weekly = Brake {
+            at: 50,
+            window: BrakeWindow::Weekly,
+        };
+        assert_eq!(
+            limit(Some(weekly), Some(25), true),
+            Some((weekly, Why::Tab))
+        );
+    }
+
+    // Over its own brake and the away one, the lower stops it; over one,
+    // that one, whichever window each goes by.
+    #[test]
+    fn of_two_brakes_reached_the_lower_one_stops_the_tab() {
+        let own = |share, at| over_share(Some(share), Some((at, Why::Tab)), BrakeWindow::Weekly);
+        let away =
+            |share, at| over_share(Some(share), Some((at, Why::Away)), BrakeWindow::FiveHour);
+        let why = |hit: Option<Hit>| hit.map(|h| (h.why, h.window));
+        assert_eq!(
+            why(over_brakes(own(31., 30), away(26., 25))),
+            Some((Why::Away, BrakeWindow::FiveHour))
+        );
+        assert_eq!(
+            why(over_brakes(own(31., 30), away(10., 25))),
+            Some((Why::Tab, BrakeWindow::Weekly))
+        );
+        assert_eq!(
+            why(over_brakes(own(10., 30), away(26., 25))),
+            Some((Why::Away, BrakeWindow::FiveHour))
+        );
+        assert_eq!(why(over_brakes(own(10., 30), away(10., 25))), None);
+    }
+
+    // A brake on the weekly window trips on the tab's share of the week,
+    // and the trip lasts until the week starts over and says so.
+    #[test]
+    fn a_weekly_brake_trips_on_the_week_and_says_so() {
+        let mut brakes = Brakes::default();
+        let hit = |share| over_share(Some(share), Some((20, Why::Tab)), BrakeWindow::Weekly);
+        assert_eq!(brakes.check(1, hit(19.), true, 7_000), None);
+        let Some(Stop::Trip(trip)) = brakes.check(1, hit(21.4), true, 7_000) else {
+            panic!("no trip at 21% of the week");
+        };
+        assert_eq!((trip.window, trip.resets_at), (BrakeWindow::Weekly, 7_000));
+        assert_eq!(
+            describe(&trip, false),
+            "Stopped at about 21% of your weekly window, its brake is 20%. Its session is kept."
+        );
+        assert!(brakes.holds(1, hit(21.4), 6_999, false));
+        brakes.reset(7_000);
+        assert!(brakes.get(1).is_none());
     }
 
     #[test]
@@ -489,7 +604,12 @@ mod tests {
         );
         // No brake, no trip, however much it used.
         assert_eq!(
-            brakes.check(3, over_share(Some(99.), None), true, 500),
+            brakes.check(
+                3,
+                over_share(Some(99.), None, BrakeWindow::FiveHour),
+                true,
+                500
+            ),
             None
         );
     }
@@ -786,7 +906,7 @@ mod tests {
         let mut brakes = Brakes::default();
         let reserve = over_reserve(Some(85.), Some(20));
         let own = tab_brake(Some(60.), 30);
-        let away = over_share(Some(30.), Some((25, Why::Away)));
+        let away = over_share(Some(30.), Some((25, Why::Away)), BrakeWindow::FiveHour);
         for tab in [1, 2] {
             brakes.check(tab, reserve, true, 900).unwrap();
             assert!(brakes.let_go(tab));
@@ -905,6 +1025,7 @@ mod tests {
             limit: 20,
             why: Why::Tab,
             run: None,
+            window: BrakeWindow::FiveHour,
             let_go: false,
         };
         assert_eq!(
