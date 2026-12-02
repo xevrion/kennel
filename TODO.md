@@ -2605,8 +2605,13 @@ Small things that make a new user's first day better.
       and a label node) and a dialog's line under its title. Left: the hand
       pass in TESTING.md's "Screen readers"; whether VoiceOver speaks new
       output by itself or only when asked (if only when asked, announce new
-      lines through a polite live region); and the caret for agents that hide
-      the cursor and draw their own, like Claude, which gets none now.
+      lines through a polite live region); whether a question's body is read
+      twice (as the alert's description and as its label node), and if so
+      keep one; and the caret for agents that hide the cursor and draw their
+      own, like Claude, which gets none now. No test sees the terminal's
+      node in a real frame: gpui's test window drops `a11y_init`, so a11y is
+      never active there, and the tests stop at what `a11y::push` hands
+      gpui.
 - [ ] **Resize the sidebar from the keyboard** (S): the divider takes only
       a drag now.
 

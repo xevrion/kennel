@@ -200,6 +200,7 @@ on yours.
     minutes” and what it asks. Then snooze a waiting tab (Windows `Ctrl+Shift+End`, Mac
     `⌥⌘Z`, or “Notifications” › “Snooze for 30 Minutes” in its menu): its row says “snoozed till” a time, the key for
     the tab that needs you passes it by, and no notification comes for it until then.
+
 **Screen readers** (only if you use one, or don't mind turning one on for ten minutes)
 Turn it on with `⌘F5` on a Mac (VoiceOver), `Win+Ctrl+Enter` on Windows (Narrator), or
 `Super+Alt+S` on GNOME (Orca). The same keys turn it off. Below, VO is `Ctrl+Option` on a Mac
@@ -223,7 +224,8 @@ before you start.
 40. In a Claude tab, ask it something short. While it works, does the reader keep talking over
     itself, or lag far behind? When it is done, read everything: is Claude's answer there?
 41. Close a tab that is running (the close key, `⌘W` on a Mac). The question should be read as
-    an alert: its title (“Close …?”), then what closing does. Press `Esc`.
+    an alert: its title (“Close …?”), then what closing does. Is what closing does read once,
+    not twice in a row? Press `Esc`.
 42. Open settings and the sidebar with the keyboard (`⌘,` on a Mac, `Ctrl+,` on Windows; then
     `Ctrl+F6`, or `⌘F6` on a Mac, from the terminal for the sidebar) and move with `Tab`: does
     every button and switch say its name? Say which ones say nothing, or the wrong thing.

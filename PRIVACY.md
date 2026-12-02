@@ -379,8 +379,8 @@ belong to Claude and Codex.
 - **The text on the open tab's screen, for a screen reader**: only while one (VoiceOver,
   Orca, Narrator) is connected, Kennel reads the rows in view and where the cursor is, at most
   about three times a second while they change, and hands them to your system's accessibility
-  interface, as any app hands it what it shows. It is kept in memory only, and dropped when
-  the screen reader goes. Nothing is stored.
+  interface, as any app hands it what it shows. It is kept in memory only, and dropped the
+  next time the tab is drawn without a screen reader connected. Nothing is stored.
 - **What a program in a tab asks to copy** (OSC 52): Kennel puts the text on your clipboard,
   up to 1 MB, and keeps no copy of it; the toast says only its size and the tab. A program
   can never read your clipboard through Kennel. Settings › Terminal › “Let programs copy to the
