@@ -9,21 +9,24 @@ import { APP } from "./queue";
 // Plan limits in view: kennel's limits panel as a slab in its own colours
 // (the kennel theme on a dark page, kennel light on a light one), two
 // meters of cells on it. Claude's five hours stand at 42%,
-// Codex's week at 18%; the lit cells rise out of the slab in the accent,
+// Codex's week at 18%; the lit cells rise out of the slab in grey, as a bar
+// with room is in the app,
 // one after another, hold, and settle again. It runs only while on screen;
 // with reduced motion the meters rest full.
 
 // kennel's palettes (APP), with the meters' own wells: a step up from the
 // slab in the dark, a step down from it in the light. The lit block's sides
-// are the accent in shade.
+// are its grey in shade.
 const K = {
   bg: "var(--k-bg)",
   side: "var(--k-side)",
   fg: "var(--k-fg)",
   muted: "var(--k-muted)",
-  accent: "var(--k-accent)",
-  accentSide: "color-mix(in oklab, var(--k-accent) 80%, black)",
-  accentFront: "color-mix(in oklab, var(--k-accent) 66%, black)",
+  // A limit's bar is grey until 80% used, as the app's are: amber is for
+  // a window running short.
+  accent: "var(--k-muted)",
+  accentSide: "color-mix(in oklab, var(--k-muted) 80%, black)",
+  accentFront: "color-mix(in oklab, var(--k-muted) 66%, black)",
   cell: "var(--k-cell)",
   cellSide: "var(--k-cell-side)",
   edge: "var(--k-edge)",
@@ -41,8 +44,8 @@ const X0 = 1.15;
 const REST = 0.1; // an unlit cell stands this far out of the slab
 const RISE = 0.58; // a lit one this much more
 const ROWS = [
-  { y: 2.6, fill: 8.4, label: "Claude", detail: "5h · 42%", note: "resets 14:00" },
-  { y: 5.75, fill: 3.6, label: "Codex", detail: "week · 18%", note: "" },
+  { y: 2.6, fill: 8.4, label: "Claude", detail: "5h 42%", note: "resets in 2h 10m" },
+  { y: 5.75, fill: 3.6, label: "Codex", detail: "Week 18%", note: "" },
 ];
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -155,7 +158,7 @@ function Cell({ i, x, y, fill }: { i: number; x: number; y: number; fill: Motion
       <polygon points={poly([x + CW, y, t0], [x + CW, y + CD, t0], [x + CW, y + CD, H], [x + CW, y, H])} fill={K.cellSide} />
       <polygon points={poly([x, y + CD, t0], [x + CW, y + CD, t0], [x + CW, y + CD, H], [x, y + CD, H])} fill={K.cellSide} />
       <polygon points={poly([x, y, t0], [x + CW, y, t0], [x + CW, y + CD, t0], [x, y + CD, t0])} fill={K.cell} stroke={K.edge} />
-      {/* The lit block, in the accent. */}
+      {/* The lit block, grey as a bar with room is. */}
       <motion.g style={{ opacity: glow }}>
         <motion.polygon points={right} fill={K.accentSide} />
         <motion.polygon points={front} fill={K.accentFront} />

@@ -10,7 +10,7 @@ import "./download.css";
 
 // The way in: one loud pill that downloads kennel for the visitor's system,
 // two small round buttons for the other two, and GitHub.
-// The server can't know the system, so it renders "Download kennel" (to the
+// The server can't know the system, so it renders "Download Kennel" (to the
 // install section) and two empty slots; the browser fills them in on its
 // first frame. The pill keeps one width whatever it says and the slots
 // their size, so nothing moves when it does. Linux has three formats, so

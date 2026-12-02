@@ -178,6 +178,7 @@ thing, on the page and in the app.
 | waiting | a ring around a dot | porchlight | it needs you |
 | running | a solid dot | pilot (app) / lamplight (page) | a process runs |
 | asleep | a hollow ring | smoke | stopped, memory given back |
+| done | a filled 7 px dot | the app's done blue, inside app drawings only | a turn finished that you haven't seen |
 
 The page adds one derived mark, **lit**: a hollow ring that fills into a
 solid lamplight dot (`<LitMark />`). It marks "this one is on": the active

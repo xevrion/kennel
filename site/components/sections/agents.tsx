@@ -13,6 +13,10 @@ const NOTES = [
     text: "OpenCode, Gemini CLI, Grok Build, Cursor CLI (legacy), GitHub Copilot CLI, Aider, Kimi Code CLI, Amp, Droid CLI, Crush, Qwen Code, goose and more.",
     mono: true,
   },
+  {
+    title: "Waking the others",
+    text: "Qwen Code, Pi, goose, Grok Build and GitHub Copilot CLI wake into a session id Kennel gives them. Most others continue their folder's latest session, and the rest start a new one. Checked against each CLI's docs, not run with each one.",
+  },
   { title: "Anything else", text: "A shell, or a CLI Kennel has never heard of." },
 ];
 

@@ -53,7 +53,7 @@ export const DOWNLOADS: Record<Os, { name: string; assets: Asset[] }> = {
 export const OSES: Os[] = ["macos", "windows", "linux"];
 
 // The visitor's system. The server can't know, so it renders null and the
-// button says "Download kennel" until the browser says which. A phone or a
+// button says "Download Kennel" until the browser says which. A phone or a
 // tablet can't run kennel (an iPhone says "Mac OS X", Android "Linux"), so
 // it gets null too: the hero shows it the handoff instead.
 export function detectOs(): Os | null {

@@ -202,12 +202,12 @@ export type DiskSession = {
 export const SESSIONS: DiskSession[] = [
   { title: "fix login 500 on plus-sign emails", folder: "api", agent: "claude", when: "now", tab: "login", session: "4b1e9a07-2c5d-4f1e-9a3b-7d0c2e8f6a14" },
   { title: "hero copy for the landing page", folder: "site", agent: "claude", when: "now", tab: "hero", session: "c7d2f8e1-5a4b-4c3d-8e9f-1a2b3c4d5e6f" },
-  { title: "draft release notes for 0.1.0", folder: "kennel", agent: "codex", when: "today", tab: "notes", session: "019a40b7-3e21-7c55-8d0a-2f6e9b1c4d72" },
-  { title: "move auth to its own crate", folder: "api", agent: "claude", when: "yesterday", session: "0f4f834e-19a3-4c2e-b7d1-6a5e2c9f8b10" },
-  { title: "auth with passkeys", folder: "api", agent: "claude", when: "3 days", session: "5d21c0aa-8e4f-4b7a-9c3d-2f1e0b9a8c7d" },
-  { title: "token bucket rate limiter", folder: "api", agent: "codex", when: "4 days", tab: "limiter", session: "019a3c2e-77b1-7d40-9f12-5c1d0e8a4b3f" },
-  { title: "dark mode switch in settings", folder: "site", agent: "claude", when: "last week", tab: "dark", session: "9e8d7c6b-1f2e-4d3c-a4b5-6c7d8e9f0a1b" },
-  { title: "why the oauth redirect loops", folder: "site", agent: "codex", when: "2 weeks", session: "019a1f77-0c4b-7e2a-8d63-91b5f0e2c4a8" },
+  { title: "draft release notes for 0.1.0", folder: "kennel", agent: "codex", when: "5h", tab: "notes", session: "019a40b7-3e21-7c55-8d0a-2f6e9b1c4d72" },
+  { title: "move auth to its own crate", folder: "api", agent: "claude", when: "1d", session: "0f4f834e-19a3-4c2e-b7d1-6a5e2c9f8b10" },
+  { title: "auth with passkeys", folder: "api", agent: "claude", when: "3d", session: "5d21c0aa-8e4f-4b7a-9c3d-2f1e0b9a8c7d" },
+  { title: "token bucket rate limiter", folder: "api", agent: "codex", when: "4d", tab: "limiter", session: "019a3c2e-77b1-7d40-9f12-5c1d0e8a4b3f" },
+  { title: "dark mode switch in settings", folder: "site", agent: "claude", when: "7d", tab: "dark", session: "9e8d7c6b-1f2e-4d3c-a4b5-6c7d8e9f0a1b" },
+  { title: "why the oauth redirect loops", folder: "site", agent: "codex", when: "14d", session: "019a1f77-0c4b-7e2a-8d63-91b5f0e2c4a8" },
 ];
 
 export function matchSessions(q: string) {

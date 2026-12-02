@@ -131,7 +131,7 @@ export function OvernightArt() {
             className="font-mono"
             fontSize={13}
             fontWeight={600}
-            fill={b >= 1 ? K.accent : K.muted}
+            fill={b >= 1 ? K.fg : K.muted}
             stroke="none"
             initial={{ opacity: 0, y: 17 }}
             animate={{ opacity: 1, y: 23 }}
@@ -161,7 +161,7 @@ export function OvernightArt() {
       <g transform={onTop(X0, 6.65, H)}>
         <motion.g initial={false} animate={{ opacity: working ? 1 : 0 }} transition={{ duration: 0.3 }}>
           <g transform={`translate(${FONT * 0.42} ${-FONT * 0.32})`}>
-            <path d="M 0 -3.4 A 3.4 3.4 0 1 1 -3.4 0" stroke={K.accent} strokeWidth={1.4} strokeLinecap="round">
+            <path d="M 0 -3.4 A 3.4 3.4 0 1 1 -3.4 0" stroke={K.fg} strokeWidth={1.4} strokeLinecap="round">
               <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1s" repeatCount="indefinite" />
             </path>
           </g>
