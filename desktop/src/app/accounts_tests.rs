@@ -1011,7 +1011,7 @@ fn why_reads_a_workspaces_account_from_tabs_json() {
     assert!(roots.iter().any(|r| r.claude == w.work_dir()), "{roots:?}");
 }
 
-// The keys and the menu's "Move up" and "Move down" step a tab out of its
+// The keys and the menu's "Move Up" and "Move Down" step a tab out of its
 // folder at the folder's edge, or into the next: that asks like a drag.
 #[test]
 fn stepping_a_tab_past_its_folders_edge_asks_first() {

@@ -186,6 +186,10 @@ Every change you can see or feel in Kennel, newest first. The format follows
   names (Claude Code, Codex CLI, GitHub Copilot CLI), keys as each system shows them
   (Ctrl+Shift+K, ⌘P) and buttons and menus in Title Case. Commands, paths and keys.json
   examples are written as you type them. Software centers list the app as Kennel.
+- A tab's menu and its submenus, the folder menu, the sidebar's + menu and the account menu
+  use Title Case too ("Set a Brake", "Stop at 20% of My Weekly Window", "Undo Changes…",
+  "Close Tab"), while the lines that only say where things stand stay sentences ("Brakes show
+  once this account's limits are known"). A snooze reads "Snooze for 30 Minutes".
 - Tabs you pick to act on together are marked in a quiet grey with an edge in Kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays

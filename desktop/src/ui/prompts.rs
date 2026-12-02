@@ -196,7 +196,7 @@ impl Workspace {
         cx.notify();
     }
 
-    // "Edit saved prompts…" in the menus.
+    // "Edit Saved Prompts…" in the menus.
     pub(super) fn manage_prompts(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.open_settings_at(Section::Agents, window, cx);
     }

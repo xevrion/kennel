@@ -67,7 +67,7 @@ pub enum Why {
 // month) have no share to stop a tab at, so no brake is offered on them.
 pub const WINDOWS: [BrakeWindow; 2] = [BrakeWindow::FiveHour, BrakeWindow::Weekly];
 
-// "5-hour", "weekly": a window as the menu and the notes name it, after
+// "5-hour", "weekly": a window as the notes and the popover name it, after
 // the usage popover's names for them.
 pub fn window_name(window: BrakeWindow) -> &'static str {
     match window {
@@ -76,9 +76,22 @@ pub fn window_name(window: BrakeWindow) -> &'static str {
     }
 }
 
-// "Brake at 20% · 5-hour": a tab's brake as its menu and the popover say it.
+// The same in the Title Case of a menu item: "5-Hour", "Weekly".
+pub fn window_title(window: BrakeWindow) -> &'static str {
+    match window {
+        BrakeWindow::FiveHour => "5-Hour",
+        BrakeWindow::Weekly => "Weekly",
+    }
+}
+
+// "Brake at 20% · 5-hour": a tab's brake as the popover says it.
 pub fn label(brake: Brake) -> String {
     format!("Brake at {}% · {}", brake.at, window_name(brake.window))
+}
+
+// "Brake at 20% · 5-Hour": the same as the tab's menu item.
+pub fn menu_label(brake: Brake) -> String {
+    format!("Brake at {}% · {}", brake.at, window_title(brake.window))
 }
 
 // Why a brake on `window` can't stop a tab whose account doesn't report it.

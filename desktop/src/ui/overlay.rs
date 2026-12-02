@@ -133,7 +133,7 @@ impl Kind {
             Kind::Inbox => "Inbox",
             Kind::Library => "Library",
             Kind::PickUp => "Pick Up Where You Left Off",
-            Kind::Who => "Who wrote this?",
+            Kind::Who => "Who Wrote This?",
             Kind::Timeline => "Timeline",
             Kind::Spaces => "Workspaces",
             Kind::Race => "Race",
