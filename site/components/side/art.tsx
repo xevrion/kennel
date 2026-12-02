@@ -170,7 +170,7 @@ function TabRow({
         <AgentGlyph agent={agent} className="text-app-secondary" />
         <span className={`min-w-0 flex-1 truncate text-[14px] leading-5 ${asleep ? "text-app-asleep" : "text-app-fg"}`}>{name}</span>
         {waiting && (
-          <span className="flex h-5 flex-none items-center rounded-[4px] bg-app-warn/[0.14] px-1 text-[12px] text-app-warn">Waiting</span>
+          <span className="flex h-5 flex-none items-center rounded-[4px] bg-app-warn-pill-fill px-1 text-[12px] text-app-warn-pill">Waiting</span>
         )}
         {end}
         {unseen && shows && <UnseenPip />}

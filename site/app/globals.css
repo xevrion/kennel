@@ -142,6 +142,8 @@
   --app-hover: #dde0e6;
   --app-selected: #d0d3db;
   --app-warn: #a85400;
+  --app-warn-pill-fill: #dfd7d2;
+  --app-warn-pill: #843300;
   --app-wash: #e2e0e1;
   --app-working: #2b2d42;
   --app-unseen: #1e66f5;
@@ -185,6 +187,8 @@
   --app-hover: #1b1b1c;
   --app-selected: #272627;
   --app-warn: #ffa21a;
+  --app-warn-pill-fill: #302311;
+  --app-warn-pill: #ffa21a;
   --app-wash: #18140f;
   --app-working: #f6f1e4;
   --app-unseen: #8ab4ff;
@@ -230,6 +234,8 @@
   --color-app-hover: var(--app-hover);
   --color-app-selected: var(--app-selected);
   --color-app-warn: var(--app-warn);
+  --color-app-warn-pill-fill: var(--app-warn-pill-fill);
+  --color-app-warn-pill: var(--app-warn-pill);
   --color-app-wash: var(--app-wash);
   --color-app-working: var(--app-working);
   --color-app-unseen: var(--app-unseen);

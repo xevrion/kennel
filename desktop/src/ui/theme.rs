@@ -2073,6 +2073,10 @@ mod tests {
                 ("--app-hover", over(t.hover, side)),
                 ("--app-selected", over(t.selected, side)),
                 ("--app-warn", t.warn),
+                // The waiting pill on a row: its fill on the sidebar, and
+                // its words, which reach 4.5:1 on it.
+                ("--app-warn-pill-fill", over(t.warn_soft, side)),
+                ("--app-warn-pill", t.warn_pill_text),
                 ("--app-working", t.working),
                 ("--app-accent", t.accent),
                 ("--app-ok", t.ok),

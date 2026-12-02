@@ -196,7 +196,7 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
         </span>
         {timer &&
           (waiting ? (
-            <span className="flex h-5 flex-none items-center rounded-[4px] bg-app-warn/[0.14] px-1 text-[12px] tabular-nums text-app-warn">
+            <span className="flex h-5 flex-none items-center rounded-[4px] bg-app-warn-pill-fill px-1 text-[12px] tabular-nums text-app-warn-pill">
               {timer}
             </span>
           ) : (

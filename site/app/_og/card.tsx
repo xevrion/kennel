@@ -191,7 +191,7 @@ function SidebarRow({ row, width }: { row: Row; width: number }) {
       </div>
       <span style={{ display: "flex", flex: 1 }}>{row.name}</span>
       {row.when && row.status === "waiting" ? (
-        <span style={{ display: "flex", color: C.warn, background: "rgba(255,162,26,0.14)", borderRadius: 4, padding: "1px 4px", fontSize: 12.5, marginRight: 8 }}>
+        <span style={{ display: "flex", color: C.warn, background: "#302311", borderRadius: 4, padding: "1px 4px", fontSize: 12.5, marginRight: 8 }}>
           {row.when}
         </span>
       ) : row.when ? (
