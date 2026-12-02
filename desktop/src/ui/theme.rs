@@ -664,14 +664,18 @@ fn indicator(ink: Hsla, share: f32, planes: &[Hsla]) -> Hsla {
     ink.alpha(a.min(1.))
 }
 
-// Every row an asleep tab's name can sit on, flattened.
+// Every row an asleep tab's name can sit on, flattened: the sidebar's
+// plain, open, on screen in another pane or picked, and the switcher's
+// plain, highlighted, and under the pointer, which highlights the row it
+// is on.
 fn asleep_rows(
     chrome: Hsla,
     overlay: Hsla,
     selected: Hsla,
+    selected_hover: Hsla,
     hover: Hsla,
     picked: Hsla,
-) -> [Hsla; 6] {
+) -> [Hsla; 8] {
     [
         chrome,
         over(selected, chrome),
@@ -679,7 +683,37 @@ fn asleep_rows(
         over(picked, chrome),
         overlay,
         over(selected, overlay),
+        over(selected_hover, overlay),
+        over(hover, overlay),
     ]
+}
+
+// How many times the contrast of the tone under it the primary text keeps
+// on each plane, so the tones read apart: an awake name over an asleep
+// one, typed text over a field's hint, and a name over its second line.
+pub const ASLEEP_STEP: f32 = 1.25;
+pub const TONE_STEP: f32 = 1.15;
+
+// Moves `c`'s lightness away from the planes, as ensure does, until on
+// each (lower, plane, step) it stands `step` times the lower tone's
+// contrast on that plane.
+fn outshine(c: Hsla, tones: &[(Hsla, Hsla, f32)], dark: bool) -> Hsla {
+    let [mut l, a, b] = oklab(c);
+    let mut out = c;
+    for _ in 0..200 {
+        let apart = tones
+            .iter()
+            .all(|&(lower, plane, step)| contrast(out, plane) >= step * contrast(lower, plane));
+        if apart {
+            break;
+        }
+        l += if dark { 0.005 } else { -0.005 };
+        if !(0. ..=1.).contains(&l) {
+            break;
+        }
+        out = from_oklab([l, a, b]);
+    }
+    out
 }
 
 // How many degrees of hue working keeps from waiting where both have one.
@@ -783,9 +817,17 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let chosen = [chrome, pane, overlay].map(|plane| over(selected, plane));
     let open_hovered = [chrome, pane, overlay].map(|plane| over(selected_hover, plane));
     let hover = share_over(fg, pick(0.06, 0.05), &rows, pick(HOVER.0, HOVER.1));
+    // And on a row under the pointer, open or not, in the sidebar and in
+    // a palette, where the pointer highlights the row it is on.
     let text_primary = ensure(
         fg,
-        &[&surfaces[..], &[knob, over(hover, chrome)], &chosen[..]].concat(),
+        &[
+            &surfaces[..],
+            &[knob, over(hover, chrome), over(hover, overlay)],
+            &chosen[..],
+            &open_hovered[..],
+        ]
+        .concat(),
         4.5,
         dark,
     );
@@ -806,8 +848,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // is text_disabled.
     let text_muted = text_secondary;
     // A field's hint is text someone has to read ("Jump to a tab"), so it
-    // reads at 4.5:1 wherever a field sits; every field has a label of its
-    // own, so a hint that strong is not taken for what was typed.
+    // reads at 4.5:1 wherever a field sits. Some fields have only an icon
+    // beside them, so what is typed stays a clear step stronger than the
+    // hint (TONE_STEP, below), and an empty field doesn't read as filled.
     let text_placeholder = ensure(
         mix(text_secondary, pane, 0.45),
         &[&surfaces[..], &[inset]].concat(),
@@ -857,18 +900,45 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // the waiting color, "you are here" is the text color, and so is a
     // pick: a faint fill and an edge, a step quieter than the accent's.
     let accent_is_waiting = hue_dist(accent, warn) < 30.;
+    let picked_fill = |text: Hsla| {
+        if accent_is_waiting {
+            text.opacity(0.05)
+        } else {
+            accent.opacity(pick(0.10, 0.08))
+        }
+    };
+    // An asleep tab still opens, so its name is held to the bar for words
+    // on every row it can sit on (asleep_rows). Nothing else marks a row
+    // asleep, so an awake name stays ASLEEP_STEP stronger on each: where
+    // the text has no room above the bar (ayu light, solarized light), it
+    // is the awake name that darkens. Typed text keeps TONE_STEP over a
+    // field's hint, and a name over its second line, for the same reason.
+    let asleep_on = asleep_rows(
+        chrome,
+        overlay,
+        selected,
+        selected_hover,
+        hover,
+        picked_fill(text_primary),
+    );
+    let asleep_text = ensure(mix(chrome, fg, 0.55), &asleep_on, 4.5, dark);
+    let tones: Vec<(Hsla, Hsla, f32)> = asleep_on
+        .iter()
+        .map(|&row| (asleep_text, row, ASLEEP_STEP))
+        .chain([inset, field, overlay].map(|s| (text_placeholder, s, TONE_STEP)))
+        .chain(surfaces.map(|s| (text_secondary, s, TONE_STEP)))
+        .chain(chosen[..2].iter().map(|&s| (text_secondary, s, TONE_STEP)))
+        .collect();
+    let text_primary = outshine(text_primary, &tones, dark);
     let marker = if accent_is_waiting {
         text_primary
     } else {
         accent
     };
     let (picked, picked_edge) = if accent_is_waiting {
-        (marker.opacity(0.05), marker.opacity(pick(0.30, 0.36)))
+        (picked_fill(marker), marker.opacity(pick(0.30, 0.36)))
     } else {
-        (
-            accent.opacity(pick(0.10, 0.08)),
-            accent.opacity(pick(0.45, 0.50)),
-        )
+        (picked_fill(marker), accent.opacity(pick(0.45, 0.50)))
     };
     // The edge is the only sign a row is picked, so it reads at 3:1, as
     // any indicator does: against the sidebar outside it and the row's own
@@ -946,24 +1016,6 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         given if contrast(given, cursor) >= 4.5 => given,
         _ => best_on(cursor, &[bg, term_fg, white(), black()]),
     };
-    // An asleep tab still opens, so its name is held to the bar for words
-    // on every row it can sit on: the sidebar's plain, open, on screen in
-    // another pane or picked, and the switcher's plain or highlighted. It
-    // never outshines an awake name: in a theme whose text has no room
-    // above that bar (tokyo night day) the two match, and the moon says
-    // asleep.
-    let asleep_text = ensure(
-        mix(chrome, fg, 0.55),
-        &asleep_rows(chrome, overlay, selected, hover, picked),
-        4.5,
-        dark,
-    );
-    let asleep_text = if contrast(asleep_text, chrome) > contrast(text_primary, chrome) {
-        text_primary
-    } else {
-        asleep_text
-    };
-
     // The ring round what is raised: in the dark it is drawn inside, so it
     // has to show on the planes it outlines; in the light outside, on the
     // planes under it, more so where the fill can't help (pale). What
@@ -1205,17 +1257,46 @@ mod tests {
             // popover (menu.rs, draw_line), so it reads as muted text does
             // everywhere else.
             check("why a menu line is off", t.text_muted, &[t.overlay], 4.5);
+            // A name on a row under the pointer, open or not, in the
+            // sidebar and in a palette.
+            let pointed = [t.bg_chrome, t.overlay]
+                .into_iter()
+                .flat_map(|s| [over(t.hover, s), over(t.selected_hover, s)]);
+            check(
+                "text_primary under the pointer",
+                t.text_primary,
+                &pointed.collect::<Vec<_>>(),
+                4.5,
+            );
+            // The tones read apart: one stronger than the other where both
+            // can sit, by a step you can see.
+            let apart = |what: &str, strong: Hsla, weak: Hsla, planes: &[Hsla], step: f32| {
+                for &s in planes {
+                    let (strong, weak) = (contrast(strong, s), contrast(weak, s));
+                    assert!(
+                        strong >= step * weak - 1e-2,
+                        "{id}: {what} {strong:.2} against {weak:.2}"
+                    );
+                }
+            };
             // A field's hint, wherever a field sits, and still a step
             // under what was typed into it.
             check("text_placeholder", t.text_placeholder, &main, 4.5);
             check("text_placeholder", t.text_placeholder, &[t.bg_inset], 4.5);
-            for s in [t.bg_inset, t.field, t.overlay] {
-                let (hint, typed) = (contrast(t.text_placeholder, s), contrast(t.text_primary, s));
-                assert!(
-                    hint < typed,
-                    "{id}: a hint {hint:.2} as strong as text {typed:.2}"
-                );
-            }
+            apart(
+                "typed text over its hint",
+                t.text_primary,
+                t.text_placeholder,
+                &[t.bg_inset, t.field, t.overlay],
+                super::TONE_STEP,
+            );
+            apart(
+                "text_primary over text_secondary",
+                t.text_primary,
+                t.text_secondary,
+                &main,
+                super::TONE_STEP,
+            );
             for (what, c) in [
                 ("accent", t.accent),
                 ("ok", t.ok),
@@ -1264,18 +1345,24 @@ mod tests {
             );
             // An asleep tab's name is words on every row it can sit on: in
             // the sidebar plain, open, hovered or picked, and in the
-            // switcher plain or highlighted. Dimmed, it stays a step under
-            // an awake one's.
-            let asleep_on =
-                super::asleep_rows(t.bg_chrome, t.overlay, t.selected, t.hover, t.picked);
-            check("asleep_text", t.asleep_text, &asleep_on, 4.5);
-            let (asleep, awake) = (
-                contrast(t.asleep_text, t.bg_chrome),
-                contrast(t.text_primary, t.bg_chrome),
+            // switcher plain, highlighted or under the pointer. Nothing
+            // else marks it asleep, so it stays a clear step under an awake
+            // one's on each.
+            let asleep_on = super::asleep_rows(
+                t.bg_chrome,
+                t.overlay,
+                t.selected,
+                t.selected_hover,
+                t.hover,
+                t.picked,
             );
-            assert!(
-                asleep <= awake + 1e-3,
-                "{id}: asleep {asleep:.2} over awake {awake:.2}"
+            check("asleep_text", t.asleep_text, &asleep_on, 4.5);
+            apart(
+                "an awake name over an asleep one",
+                t.text_primary,
+                t.asleep_text,
+                &asleep_on,
+                super::ASLEEP_STEP,
             );
             // The cursor shows on the terminal, and the letter under it
             // reads on it. The sixteen colors are the theme's own.
@@ -1792,8 +1879,9 @@ mod tests {
     // taking its accent. Text and status colors also read on the raised,
     // field and overlay planes now, which lifts kennel dark's muted text and
     // nord's secondary, muted, placeholder and danger a few steps; the open
-    // row's second line, hints and asleep names read at 4.5:1, which lifts
-    // those again.
+    // row's second line, hints and asleep names read at 4.5:1, asleep
+    // names on a switcher row under the pointer too, which lifts those
+    // again.
     #[test]
     fn tokens_match_the_reference_script() {
         let keys = [
@@ -1817,14 +1905,14 @@ mod tests {
                 "kennel-dark",
                 [
                     "#181825", "#272738", "#1b1c29", "#a6adc8", "#a6adc8", "#8d91a9", "#cba6f7",
-                    "#1e1e2e", "#a6e3a1", "#f9e2af", "#f38ba8", "#cba6f7", "#a5aac1", "#45475a",
+                    "#1e1e2e", "#a6e3a1", "#f9e2af", "#f38ba8", "#cba6f7", "#aeb3cb", "#45475a",
                 ],
             ),
             (
                 "nord",
                 [
                     "#3a4150", "#424959", "#313642", "#c1c8d3", "#c1c8d3", "#b8bfcc", "#88c0d0",
-                    "#2e3440", "#a3be8c", "#ebcb8b", "#de7c84", "#88c0d0", "#ced5e4", "#4c566a",
+                    "#2e3440", "#a3be8c", "#ebcb8b", "#de7c84", "#88c0d0", "#d8dfee", "#4c566a",
                 ],
             ),
             (
