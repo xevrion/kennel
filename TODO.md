@@ -2638,6 +2638,13 @@ before it is built.
       width, Linux and Windows builds, and comparing its 7-day shares with
       a real account's weekly percentage over a week, to say how far they
       can be trusted.
+- [ ] **A minimum contrast for the terminal** (M): an option in Settings ›
+      Terminal that lifts any cell color under 4.5:1 against the terminal's
+      background, as some terminals offer. The sixteen ANSI colors are each
+      theme's own upstream palette and are left as they are: one-light's
+      yellow is 1.88:1, and in light themes white (7) and bright white (15)
+      are 1.00:1, white on white. The cursor is already held to 3:1
+      (`theme.rs`, `every_theme_meets_the_contrast_rules`).
 - [ ] **Time the usage view's read** (S): every opening of the view, every
       change of its days and every `kennel-desktop usage` reads all the
       transcripts of the window again, off the UI thread. The brake's first

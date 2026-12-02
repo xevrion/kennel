@@ -128,22 +128,22 @@
   /* What runs in a tab: the one-color marks, and claude's and codex's logos
      in the colors this theme gives them (desktop/src/ui/logos.rs). */
   --app-secondary: #4c4f69;
-  --app-claude: #aa4d2d;
-  --app-codex-1: #6a5eaf;
-  --app-codex-2: #4562bf;
+  --app-claude: #b45636;
+  --app-codex-1: #7267b9;
+  --app-codex-2: #4d6bc9;
   --app-codex-3: #3941ff;
-  --app-asleep: #797c8c;
+  --app-asleep: #565968;
   --app-line: rgb(43 45 66 / 10%);
   --app-border: rgb(43 45 66 / 15%);
   --app-edge: rgb(43 45 66 / 8%);
   --app-float-edge: rgb(43 45 66 / 16%);
   --app-track: rgb(43 45 66 / 7%);
   --app-hover: #dde0e6;
-  --app-selected: #c6c9d2;
+  --app-selected: #d0d3db;
   --app-warn: #a85400;
   --app-wash: #e2e0e1;
   --app-working: #2b2d42;
-  --app-unseen: #135cea;
+  --app-unseen: #1e66f5;
   --app-accent: #a85400;
   --app-ok: #2f8a1e;
   --app-danger: #c4123a;
@@ -175,7 +175,7 @@
   --app-codex-1: #b1a7ff;
   --app-codex-2: #7a9dff;
   --app-codex-3: #5975ff;
-  --app-asleep: #7e7e7c;
+  --app-asleep: #acaba9;
   --app-line: rgb(237 236 231 / 8%);
   --app-border: rgb(237 236 231 / 12%);
   --app-edge: rgb(237 236 231 / 7%);

@@ -589,8 +589,13 @@ pub const INSET: Step = step(1.05, 0.02);
 // Contrast ratios for the fills of the text color laid over a plane, dark
 // then light: a hovered row, a chosen one, a segmented control's groove,
 // the ring round what is raised and the stronger one round what floats.
+// The chosen row in the light is a lift as quiet as the dark's, no more:
+// darker, it read as a slab heavier than anything else on the screen.
 pub const HOVER: (f32, f32) = (1.12, 1.07);
-pub const SELECTED: (f32, f32) = (1.25, 1.25);
+pub const SELECTED: (f32, f32) = (1.25, 1.15);
+// How far the open row may stand off the sidebar in a light theme: enough
+// to find it at a glance, never a slab.
+pub const OPEN_ROW_LIGHT: std::ops::RangeInclusive<f32> = 1.15..=1.35;
 pub const TRACK: (f32, f32) = (1.12, 1.09);
 pub const EDGE: (f32, f32) = (1.15, 1.14);
 pub const FLOAT_EDGE: (f32, f32) = (1.30, 1.22);
@@ -643,6 +648,76 @@ fn share_over(ink: Hsla, share: f32, planes: &[Hsla], ratio: f32) -> Hsla {
     }
     ink.opacity(a)
 }
+
+// The least of `ink` from `share` up, laid over each of the planes, that
+// stands 3:1 off every one: an edge that is the only sign of a state.
+fn indicator(ink: Hsla, share: f32, planes: &[Hsla]) -> Hsla {
+    let shows = |a: f32| {
+        planes
+            .iter()
+            .all(|&p| contrast(over(ink.alpha(a), p), p) >= 3. - 1e-3)
+    };
+    let mut a = share;
+    while a < 1. && !shows(a) {
+        a += 0.01;
+    }
+    ink.alpha(a.min(1.))
+}
+
+// Every row an asleep tab's name can sit on, flattened: the sidebar's
+// plain, open, on screen in another pane or picked, and the switcher's
+// plain, highlighted, and under the pointer, which highlights the row it
+// is on.
+fn asleep_rows(
+    chrome: Hsla,
+    overlay: Hsla,
+    selected: Hsla,
+    selected_hover: Hsla,
+    hover: Hsla,
+    picked: Hsla,
+) -> [Hsla; 8] {
+    [
+        chrome,
+        over(selected, chrome),
+        over(hover, chrome),
+        over(picked, chrome),
+        overlay,
+        over(selected, overlay),
+        over(selected_hover, overlay),
+        over(hover, overlay),
+    ]
+}
+
+// How many times the contrast of the tone under it the primary text keeps
+// on each plane, so the tones read apart: an awake name over an asleep
+// one, typed text over a field's hint, and a name over its second line.
+pub const ASLEEP_STEP: f32 = 1.25;
+pub const TONE_STEP: f32 = 1.15;
+
+// Moves `c`'s lightness away from the planes, as ensure does, until on
+// each (lower, plane, step) it stands `step` times the lower tone's
+// contrast on that plane.
+fn outshine(c: Hsla, tones: &[(Hsla, Hsla, f32)], dark: bool) -> Hsla {
+    let [mut l, a, b] = oklab(c);
+    let mut out = c;
+    for _ in 0..200 {
+        let apart = tones
+            .iter()
+            .all(|&(lower, plane, step)| contrast(out, plane) >= step * contrast(lower, plane));
+        if apart {
+            break;
+        }
+        l += if dark { 0.005 } else { -0.005 };
+        if !(0. ..=1.).contains(&l) {
+            break;
+        }
+        out = from_oklab([l, a, b]);
+    }
+    out
+}
+
+// How many degrees of hue working keeps from waiting where both have one.
+pub const WORKING_APART: f32 = 40.;
 
 // Every token from a palette's few colors. Surfaces come from mixing the
 // foreground into the background, text and status colors are pushed lighter
@@ -737,17 +812,32 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // In the light a chosen row needs more of the ink than in the dark to
     // stand out of a pale sidebar as clearly: 12% read as a faint grey pill.
     let rows = [chrome, pane, overlay];
-    let selected = share_over(fg, pick(0.11, 0.17), &rows, pick(SELECTED.0, SELECTED.1));
+    let selected = share_over(fg, pick(0.11, 0.115), &rows, pick(SELECTED.0, SELECTED.1));
+    let selected_hover = fg.opacity(selected.a + 0.04);
     let chosen = [chrome, pane, overlay].map(|plane| over(selected, plane));
+    let open_hovered = [chrome, pane, overlay].map(|plane| over(selected_hover, plane));
+    let hover = share_over(fg, pick(0.06, 0.05), &rows, pick(HOVER.0, HOVER.1));
+    // And on a row under the pointer, open or not, in the sidebar and in
+    // a palette, where the pointer highlights the row it is on.
     let text_primary = ensure(
         fg,
-        &[&surfaces[..], &[knob], &chosen[..]].concat(),
+        &[
+            &surfaces[..],
+            &[knob, over(hover, chrome), over(hover, overlay)],
+            &chosen[..],
+            &open_hovered[..],
+        ]
+        .concat(),
         4.5,
         dark,
     );
+    // The second line of the open row is words too (a path, an age), so
+    // it reads at 4.5:1 on the row's fill as well, in the sidebar and the
+    // pane. A palette's lit row keeps 3:1 for it: held to more, the theme
+    // whose text is already near its floor (nord) lost its second tone.
     let text_secondary = ensure(
         hex(p.fg_muted_aa.unwrap_or(p.fg_muted)),
-        &surfaces,
+        &[&surfaces[..], &chosen[..2]].concat(),
         4.5,
         dark,
     );
@@ -757,10 +847,14 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // rest, hints, counts) and is the secondary tone; what can't be used
     // is text_disabled.
     let text_muted = text_secondary;
+    // A field's hint is text someone has to read ("Jump to a tab"), so it
+    // reads at 4.5:1 wherever a field sits. Some fields have only an icon
+    // beside them, so what is typed stays a clear step stronger than the
+    // hint (TONE_STEP, below), and an empty field doesn't read as filled.
     let text_placeholder = ensure(
         mix(text_secondary, pane, 0.45),
-        &[inset, elevated, field],
-        3.,
+        &[&surfaces[..], &[inset]].concat(),
+        4.5,
         dark,
     );
 
@@ -768,8 +862,12 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         Some(choice) => p.term.ansi[choice.ansi()],
         None => p.accent,
     };
+    // The colors used as words read on the sidebar too, where a row's
+    // waiting time and a folder's counts sit, as well as on the planes
+    // you read on.
+    let worded = [&[chrome][..], &reading[..]].concat();
     let accent = ensure(hex(own), &surfaces, 3., dark);
-    let accent_text = ensure(hex(own), &reading, 4.5, dark);
+    let accent_text = ensure(hex(own), &worded, 4.5, dark);
     let accent_fg = match hex(p.accent_fg) {
         given if contrast(given, accent) >= 4.5 => given,
         _ => best_on(accent, &[bg, white(), black()]),
@@ -780,7 +878,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         let fill = ensure(c, &surfaces, 3., dark);
         (
             fill,
-            ensure(c, &reading, 4.5, dark),
+            ensure(c, &worded, 4.5, dark),
             fill.opacity(pick(0.14, 0.12)),
         )
     };
@@ -798,25 +896,60 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // A waiting mini row's wash is lighter on dark, where the pale warn lifts
     // the row more than it warms it.
     let warn_wash = warn.opacity(pick(0.04, 0.06));
-    let hover = share_over(fg, pick(0.06, 0.05), &rows, pick(HOVER.0, HOVER.1));
-    let selected_hover = fg.opacity(selected.a + 0.04);
     // Amber means waiting on you and nothing else, so where the accent is
     // the waiting color, "you are here" is the text color, and so is a
     // pick: a faint fill and an edge, a step quieter than the accent's.
     let accent_is_waiting = hue_dist(accent, warn) < 30.;
+    let picked_fill = |text: Hsla| {
+        if accent_is_waiting {
+            text.opacity(0.05)
+        } else {
+            accent.opacity(pick(0.10, 0.08))
+        }
+    };
+    // An asleep tab still opens, so its name is held to the bar for words
+    // on every row it can sit on (asleep_rows). Nothing else marks a row
+    // asleep, so an awake name stays ASLEEP_STEP stronger on each: where
+    // the text has no room above the bar (ayu light, solarized light), it
+    // is the awake name that darkens. Typed text keeps TONE_STEP over a
+    // field's hint, and a name over its second line, for the same reason.
+    let asleep_on = asleep_rows(
+        chrome,
+        overlay,
+        selected,
+        selected_hover,
+        hover,
+        picked_fill(text_primary),
+    );
+    let asleep_text = ensure(mix(chrome, fg, 0.55), &asleep_on, 4.5, dark);
+    let tones: Vec<(Hsla, Hsla, f32)> = asleep_on
+        .iter()
+        .map(|&row| (asleep_text, row, ASLEEP_STEP))
+        .chain([inset, field, overlay].map(|s| (text_placeholder, s, TONE_STEP)))
+        .chain(surfaces.map(|s| (text_secondary, s, TONE_STEP)))
+        .chain(chosen[..2].iter().map(|&s| (text_secondary, s, TONE_STEP)))
+        .collect();
+    let text_primary = outshine(text_primary, &tones, dark);
     let marker = if accent_is_waiting {
         text_primary
     } else {
         accent
     };
     let (picked, picked_edge) = if accent_is_waiting {
-        (marker.opacity(0.05), marker.opacity(pick(0.30, 0.36)))
+        (picked_fill(marker), marker.opacity(pick(0.30, 0.36)))
     } else {
-        (
-            accent.opacity(pick(0.10, 0.08)),
-            accent.opacity(pick(0.45, 0.50)),
-        )
+        (picked_fill(marker), accent.opacity(pick(0.45, 0.50)))
     };
+    // The edge is the only sign a row is picked, so it reads at 3:1, as
+    // any indicator does: against the sidebar outside it and the row's own
+    // fill inside, the open row's when the open tab is picked too. It
+    // takes no more of its color than that.
+    let edged = [chrome, over(picked, chrome), chosen[0]];
+    let picked_edge = indicator(
+        ensure(picked_edge.alpha(1.), &edged, 3., dark),
+        picked_edge.a,
+        &edged,
+    );
     let picked_hover = accent.opacity(pick(0.15, 0.12));
     // Every fill a waiting row can have under the pill: plain, on screen
     // in another pane (the hover's fill), open and hovered, picked, and a
@@ -840,14 +973,19 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // is too close to waiting or to an error.
     let working = if let Some(own) = p.working {
         ensure(hex(own), &surfaces, 3., dark)
-    } else if accent_is_waiting || hue_dist(accent, danger) < 20. || chroma(accent) < 0.04 {
+    } else if accent_is_waiting
+        // A warm accent next to a yellow waiting (gruvbox's orange) is a
+        // step too close to tell busy from your move at a glance.
+        || hue_dist(accent, warn) < WORKING_APART
+        || hue_dist(accent, danger) < 20.
+        || chroma(accent) < 0.04
+    {
         ensure(hex(p.term.ansi[4]), &surfaces, 3., dark)
     } else {
         accent
     };
     // Finished and unseen is blue, unless blue is what working already
     // wears (a blue accent): then the palette's cyan or magenta, or a bright one.
-    let open_hovered = [chrome, pane, overlay].map(|plane| over(selected_hover, plane));
     let done_on = [&surfaces[..], &chosen[..], &open_hovered[..]].concat();
     let done = [4, 6, 5, 12, 14, 13]
         .map(|i| ensure(hex(p.term.ansi[i]), &done_on, 3., dark))
@@ -871,7 +1009,13 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         _ => best_on(selection_bg, &[fg, white(), black()]),
     };
     let term_fg = hex(p.term.foreground);
-
+    // The cursor is where your typing goes, so it shows at 3:1 on the
+    // terminal, as any indicator does; the letter under it reads on it.
+    let cursor = ensure(hex(p.term.cursor), &[bg], 3., dark);
+    let cursor_text = match hex(p.term.cursor_text) {
+        given if contrast(given, cursor) >= 4.5 => given,
+        _ => best_on(cursor, &[bg, term_fg, white(), black()]),
+    };
     // The ring round what is raised: in the dark it is drawn inside, so it
     // has to show on the planes it outlines; in the light outside, on the
     // planes under it, more so where the fill can't help (pale). What
@@ -1005,7 +1149,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         danger_soft,
         danger_hover,
         danger_fg,
-        asleep_text: ensure(mix(chrome, fg, 0.55), &[chrome], 3., dark),
+        asleep_text,
         asleep_muted: ensure(mix(chrome, text_muted, 0.6), &[chrome], 2.5, dark),
         hover,
         pressed: fg.opacity(hover.a + pick(0.04, 0.03)),
@@ -1032,8 +1176,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         terminal: TerminalColors {
             background: bg,
             foreground: term_fg,
-            cursor: hex(p.term.cursor),
-            cursor_text: hex(p.term.cursor_text),
+            cursor,
+            cursor_text,
             selection_bg,
             selection_fg,
             ansi: p.term.ansi.map(hex),
@@ -1080,9 +1224,15 @@ mod tests {
 
     #[test]
     fn every_theme_meets_the_contrast_rules() {
-        for p in PALETTES {
-            let t = derive(p, None);
-            let id = p.id;
+        let accents = [None]
+            .into_iter()
+            .chain(AccentChoice::ALL.iter().copied().map(Some));
+        for (p, accent) in PALETTES
+            .iter()
+            .flat_map(|p| accents.clone().map(move |a| (p, a)))
+        {
+            let t = derive(p, accent);
+            let id = format!("{} {accent:?}", p.id);
             let check = |what: &str, c: Hsla, surfaces: &[Hsla], min: f32| {
                 for &s in surfaces {
                     let ratio = contrast(c, s);
@@ -1107,11 +1257,45 @@ mod tests {
             // popover (menu.rs, draw_line), so it reads as muted text does
             // everywhere else.
             check("why a menu line is off", t.text_muted, &[t.overlay], 4.5);
+            // A name on a row under the pointer, open or not, in the
+            // sidebar and in a palette.
+            let pointed = [t.bg_chrome, t.overlay]
+                .into_iter()
+                .flat_map(|s| [over(t.hover, s), over(t.selected_hover, s)]);
             check(
-                "text_placeholder",
+                "text_primary under the pointer",
+                t.text_primary,
+                &pointed.collect::<Vec<_>>(),
+                4.5,
+            );
+            // The tones read apart: one stronger than the other where both
+            // can sit, by a step you can see.
+            let apart = |what: &str, strong: Hsla, weak: Hsla, planes: &[Hsla], step: f32| {
+                for &s in planes {
+                    let (strong, weak) = (contrast(strong, s), contrast(weak, s));
+                    assert!(
+                        strong >= step * weak - 1e-2,
+                        "{id}: {what} {strong:.2} against {weak:.2}"
+                    );
+                }
+            };
+            // A field's hint, wherever a field sits, and still a step
+            // under what was typed into it.
+            check("text_placeholder", t.text_placeholder, &main, 4.5);
+            check("text_placeholder", t.text_placeholder, &[t.bg_inset], 4.5);
+            apart(
+                "typed text over its hint",
+                t.text_primary,
                 t.text_placeholder,
-                &[t.bg_inset, t.bg_elevated, t.field],
-                3.,
+                &[t.bg_inset, t.field, t.overlay],
+                super::TONE_STEP,
+            );
+            apart(
+                "text_primary over text_secondary",
+                t.text_primary,
+                t.text_secondary,
+                &main,
+                super::TONE_STEP,
             );
             for (what, c) in [
                 ("accent", t.accent),
@@ -1135,7 +1319,9 @@ mod tests {
                 ("ok_text", t.ok_text),
                 ("warn_text", t.warn_text),
             ] {
-                check(what, c, &reading, 4.5);
+                // On the sidebar too: a row's waiting time, a folder's
+                // counts.
+                check(what, c, &main, 4.5);
             }
             check("accent_fg", t.accent_fg, &[t.accent, t.accent_hover], 4.5);
             // A danger button's label, at rest and under the pointer, on
@@ -1144,8 +1330,11 @@ mod tests {
                 let faces: Vec<Hsla> = reading.iter().map(|&s| over(fill, s)).collect();
                 check("danger_text on its button", t.danger_text, &faces, 4.5);
             }
-            // The knob's shadow does the rest on a pale accent.
-            check("switch_knob", t.switch_knob, &[t.accent], 1.5);
+            // The knob's shadow does the rest on a pale accent. Checked on
+            // each theme's own: on catppuccin's cyan it is 1.49.
+            if accent.is_none() {
+                check("switch_knob", t.switch_knob, &[t.accent], 1.5);
+            }
             check("danger_fg", t.danger_fg, &[t.danger], 4.5);
             let term = &t.terminal;
             check(
@@ -1154,7 +1343,31 @@ mod tests {
                 &[term.find_current],
                 4.5,
             );
-            check("asleep_text", t.asleep_text, &[t.bg_chrome], 3.);
+            // An asleep tab's name is words on every row it can sit on: in
+            // the sidebar plain, open, hovered or picked, and in the
+            // switcher plain, highlighted or under the pointer. Nothing
+            // else marks it asleep, so it stays a clear step under an awake
+            // one's on each.
+            let asleep_on = super::asleep_rows(
+                t.bg_chrome,
+                t.overlay,
+                t.selected,
+                t.selected_hover,
+                t.hover,
+                t.picked,
+            );
+            check("asleep_text", t.asleep_text, &asleep_on, 4.5);
+            apart(
+                "an awake name over an asleep one",
+                t.text_primary,
+                t.asleep_text,
+                &asleep_on,
+                super::ASLEEP_STEP,
+            );
+            // The cursor shows on the terminal, and the letter under it
+            // reads on it. The sixteen colors are the theme's own.
+            check("cursor", term.cursor, &[term.background], 3.);
+            check("cursor_text", term.cursor_text, &[term.cursor], 4.5);
             // A window button's face shows on both headers, and its glyph
             // reads on it at rest, hovered and pressed.
             for under in [t.bg_chrome, t.bg_pane] {
@@ -1177,16 +1390,37 @@ mod tests {
             check("selection_fg", term.selection_fg, &[term.selection_bg], 4.5);
             check("selection_bg", term.selection_bg, &[term.background], 1.5);
             // The selected row still shows on the chrome, and in a light
-            // theme clearly, not as a faint grey pill.
+            // theme as clearly as in the dark, a quiet lift, never a slab.
             let chosen = contrast(over(t.selected, t.bg_chrome), t.bg_chrome);
             assert!(chosen > 1.1, "{id}");
-            assert!(t.dark || chosen > 1.2, "{id}: selected row {chosen:.2}");
-            // A picked row's edge shows on the chrome, and on the open
-            // row's fill when the open tab is picked too.
+            assert!(
+                t.dark || super::OPEN_ROW_LIGHT.contains(&chosen),
+                "{id}: open row {chosen:.3} outside {:?}",
+                super::OPEN_ROW_LIGHT
+            );
+            // A picked row's edge, the only sign it is picked, reads at
+            // 3:1 on the chrome outside it, on its own fill inside, and on
+            // the open row's fill when the open tab is picked too.
             let open = over(t.selected, t.bg_chrome);
-            for (what, under) in [("chrome", t.bg_chrome), ("open row", open)] {
+            let picked = over(t.picked, t.bg_chrome);
+            // The words of the open row's second line.
+            for plane in [t.bg_chrome, t.bg_pane] {
+                let row = over(t.selected, plane);
+                check(
+                    "text_secondary on the open row",
+                    t.text_secondary,
+                    &[row],
+                    4.5,
+                );
+                check("text_muted on the open row", t.text_muted, &[row], 4.5);
+            }
+            for (what, under) in [
+                ("chrome", t.bg_chrome),
+                ("picked row", picked),
+                ("open row", open),
+            ] {
                 let ratio = contrast(over(t.picked_edge, under), under);
-                assert!(ratio > 1.5, "{id}: picked_edge on {what} {ratio:.2}");
+                assert!(ratio >= 3. - 1e-3, "{id}: picked_edge on {what} {ratio:.2}");
                 // With the window in the background the edge is
                 // border_strong (tab_row.rs), and it still shows, as the
                 // muted marks of the open row still read.
@@ -1644,7 +1878,10 @@ mod tests {
     // nord's chrome lighter than its pane, gruvbox light's faint selection
     // taking its accent. Text and status colors also read on the raised,
     // field and overlay planes now, which lifts kennel dark's muted text and
-    // nord's secondary, muted, placeholder and danger a few steps.
+    // nord's secondary, muted, placeholder and danger a few steps; the open
+    // row's second line, hints and asleep names read at 4.5:1, asleep
+    // names on a switcher row under the pointer too, which lifts those
+    // again.
     #[test]
     fn tokens_match_the_reference_script() {
         let keys = [
@@ -1667,22 +1904,22 @@ mod tests {
             (
                 "kennel-dark",
                 [
-                    "#181825", "#272738", "#1b1c29", "#a6adc8", "#a6adc8", "#6d7187", "#cba6f7",
-                    "#1e1e2e", "#a6e3a1", "#f9e2af", "#f38ba8", "#cba6f7", "#74798f", "#45475a",
+                    "#181825", "#272738", "#1b1c29", "#a6adc8", "#a6adc8", "#8d91a9", "#cba6f7",
+                    "#1e1e2e", "#a6e3a1", "#f9e2af", "#f38ba8", "#cba6f7", "#aeb3cb", "#45475a",
                 ],
             ),
             (
                 "nord",
                 [
-                    "#3a4150", "#424959", "#313642", "#b8bec9", "#b8bec9", "#9197a4", "#88c0d0",
-                    "#2e3440", "#a3be8c", "#ebcb8b", "#de7c84", "#88c0d0", "#8d93a1", "#4c566a",
+                    "#3a4150", "#424959", "#313642", "#c1c8d3", "#c1c8d3", "#b8bfcc", "#88c0d0",
+                    "#2e3440", "#a3be8c", "#ebcb8b", "#de7c84", "#88c0d0", "#d8dfee", "#4c566a",
                 ],
             ),
             (
                 "gruvbox-light",
                 [
-                    "#f2e5bc", "#fefbee", "#f5f2e6", "#6e6258", "#6e6258", "#958a73", "#076678",
-                    "#ffffff", "#79740e", "#b57614", "#9d0006", "#076678", "#88816f", "#bcc9b2",
+                    "#f2e5bc", "#fefbee", "#f5f2e6", "#63574d", "#63574d", "#6e644d", "#076678",
+                    "#ffffff", "#79740e", "#b57614", "#9d0006", "#076678", "#605848", "#bcc9b2",
                 ],
             ),
         ];
@@ -1730,7 +1967,7 @@ mod tests {
             (t.accent_fg, "#ffffff"),
             (t.warn, "#a85400"),
             (t.working, "#2b2d42"),
-            (t.done, "#135cea"),
+            (t.done, "#1e66f5"),
             (t.danger, "#c4123a"),
             (t.terminal.selection_bg, "#c2c6d2"),
         ] {
@@ -1792,19 +2029,90 @@ mod tests {
         assert!(palettes::by_id(THEME_LIGHT).is_some());
     }
 
+    // The site's drawings of the app wear kennel light and kennel
+    // (site/app/globals.css), so its solid colors are the ones derive
+    // gives, the fills flattened onto the sidebar as the app draws them.
+    // The light primary button is the site's orange this way: a
+    // screenshot of it in Display P3 reads #a0561c, the same #a85400. The
+    // logos' colors there are logos.rs's
+    // the_site_draws_the_logos_as_the_app_does. Only a crate packaged
+    // without the site skips this; a checkout whose site lost the file
+    // fails.
+    #[test]
+    fn the_site_wears_the_apps_colors() {
+        let site = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../site");
+        if !site.is_dir() {
+            return;
+        }
+        let css = std::fs::read_to_string(site.join("app/globals.css"))
+            .expect("site/app/globals.css, which the site's drawings of the app read");
+        let drawings = &css[css.find("--app-side").unwrap()..];
+        let (light, dark) = drawings.split_at(drawings.find(".dark {").unwrap());
+        for (block, id) in [(light, "kennel-light"), (dark, "kennel")] {
+            let t = derive(palettes::by_id(id).unwrap(), None);
+            let side = t.bg_chrome;
+            for (name, c) in [
+                ("--app-side", side),
+                ("--app-bg", t.bg_pane),
+                ("--app-overlay", t.overlay),
+                ("--app-fg", t.text_primary),
+                ("--app-muted", t.text_muted),
+                ("--app-asleep", t.asleep_text),
+                ("--app-hover", over(t.hover, side)),
+                ("--app-selected", over(t.selected, side)),
+                ("--app-warn", t.warn),
+                ("--app-working", t.working),
+                ("--app-accent", t.accent),
+                ("--app-ok", t.ok),
+                ("--app-danger", t.danger),
+            ] {
+                let start = block.find(&format!("{name}:")).unwrap() + name.len() + 1;
+                let written = block[start..].split(';').next().unwrap().trim();
+                assert_eq!(parse(written), rgb_of(c), "{id}: {name} is {written}");
+            }
+        }
+        // The site's dark drawings show finished and unseen in the
+        // lamplight, as its working; the light ones in the app's blue.
+        let t = derive(palettes::by_id("kennel-light").unwrap(), None);
+        let start = light.find("--app-unseen:").unwrap() + "--app-unseen:".len();
+        let written = light[start..].split(';').next().unwrap().trim();
+        assert_eq!(parse(written), rgb_of(t.done));
+    }
+
+    // Busy and your move sit side by side in the sidebar, so their hues
+    // stay WORKING_APART apart in every theme and accent (gruvbox's orange
+    // spinner was 25 degrees from its yellow waiting), and working is a
+    // status color that shows on every plane.
     #[test]
     fn working_never_looks_like_waiting() {
-        for p in PALETTES {
-            let t = derive(p, None);
-            let apart = hue_dist(t.working, t.warn);
-            // A near-white working (kennel's lamplight) has no hue to
-            // clash with: it reads apart from a colored waiting by itself.
-            assert!(
-                apart >= 30. || chroma(t.working) < 0.04,
-                "{}: {apart:.0} degrees",
-                p.id
-            );
+        let accents = [None]
+            .into_iter()
+            .chain(AccentChoice::ALL.iter().copied().map(Some));
+        for accent in accents {
+            for p in PALETTES {
+                let t = derive(p, accent);
+                let apart = hue_dist(t.working, t.warn);
+                // A near-white working (kennel's lamplight) has no hue to
+                // clash with: it reads apart from a colored waiting by itself.
+                assert!(
+                    apart >= super::WORKING_APART || chroma(t.working) < 0.04,
+                    "{} {accent:?}: {apart:.0} degrees",
+                    p.id
+                );
+                for s in [t.bg_chrome, t.bg_pane, t.overlay] {
+                    let ratio = contrast(t.working, s);
+                    assert!(
+                        ratio >= 3. - 1e-3,
+                        "{} {accent:?}: working {ratio:.2}",
+                        p.id
+                    );
+                }
+            }
         }
+        // Gruvbox dark's spinner leaves its orange accent for the blue.
+        let t = derive(palettes::by_id("gruvbox-dark").unwrap(), None);
+        assert!(rgb_of(t.working) != rgb_of(t.accent));
+        assert!(hue_dist(t.working, t.warn) >= super::WORKING_APART);
     }
 
     // Gruvbox light's accent is its faded blue, which reads as text on every
