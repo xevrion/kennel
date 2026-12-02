@@ -411,8 +411,10 @@ impl Workspace {
     }
 
     // In the sidebar's header while anything is new: the inbox, with how
-    // many in the accent's text color beside it. A narrow sidebar has no
-    // room for the number, so a dot on the icon says it.
+    // many beside it. Only news that wants you, a question, a failure or a
+    // cut-off turn, takes the waiting color, as the header's "2 waiting" does; finishes
+    // and the rest stay quiet. A narrow sidebar has no room for the
+    // number, so a dot on the icon says it.
     // How wide that button is, in design pixels, for the header's budget:
     // none while nothing is new, an icon button's 28 with its ring, or with
     // the number its face, padding and ring.
@@ -435,6 +437,11 @@ impl Workspace {
             t.text_muted
         };
         let what = format!("{unread} new in the inbox");
+        let listed = self.attention.listed();
+        let urgent = wants_you(listed.iter().take(unread).map(|e| e.what));
+        // Quiet news is as bright as the header's other buttons; under the
+        // pointer it lifts as they do.
+        let ink = if urgent { t.warn_text } else { rest };
         if self.sidebar.width < COUNT_FROM {
             let dot = div()
                 .absolute()
@@ -442,7 +449,7 @@ impl Workspace {
                 .right(px(DOT_INSET))
                 .size(px(DOT))
                 .rounded_full()
-                .bg(t.accent);
+                .bg(if urgent { t.warn } else { t.text_secondary });
             return icon_button_tinted("sidebar-inbox", INBOX_ICON, &what, rest, t)
                 .relative()
                 .child(dot)
@@ -473,16 +480,28 @@ impl Workspace {
                     .pl(px(COUNT_INSET))
                     .pr(px(S8))
                     .rounded_full()
-                    .text_color(t.accent_text)
+                    .text_color(ink)
                     .group_hover("sidebar-inbox", move |s| s.bg(hover))
                     .child(
-                        icon(INBOX_ICON, ICON_LG, t.accent_text)
+                        icon(INBOX_ICON, ICON_LG, ink)
                             .group_hover("sidebar-inbox", move |s| s.text_color(lit)),
                     )
                     .child(div().typ(Type::Caption).child(count)),
             )
             .into_any_element()
     }
+}
+
+// Whether any of this news wants you: an agent waiting on you, stopped by
+// its brake, cut off when Kennel last stopped (it waits for you to resume
+// it), or one that failed, stopped on an error or exited with an error. A
+// finish, a sleep or a clean exit can wait until you look.
+fn wants_you(news: impl IntoIterator<Item = What>) -> bool {
+    news.into_iter().any(|what| match what {
+        What::Waiting | What::Failed | What::Errored | What::CutOff | What::Braked { .. } => true,
+        What::Exited(code) => code != 0,
+        _ => false,
+    })
 }
 
 // How many are new, as the inbox button shows it.
@@ -543,11 +562,12 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Option<Div> {
 }
 
 // The same vocabulary as the sidebar: the waiting ring, the exit crosses,
-// the asleep ring; a finish gets a check, a brake a pause, a cut-off or
-// failed turn the alert, a watch the eye its row had.
+// the asleep ring, and for a finish the done dot a row shows until you
+// look; a brake gets a pause, a cut-off or failed turn the alert, a watch
+// the eye its row had.
 fn glyph(what: What, t: &Tokens) -> AnyElement {
     match what {
-        What::Finished => icon("icons/check.svg", ICON_SM, t.ok).into_any_element(),
+        What::Finished => marks::unseen_glyph(t).into_any_element(),
         What::Waiting => marks::status(Shape::Waiting, t),
         What::Failed => marks::status(Shape::Exited, t),
         What::Exited(0) => marks::status(Shape::Ended, t),
@@ -563,9 +583,28 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{COUNT_FROM, Inbox, Line, empty_line, inbox_button_width, lines, tally};
+    use super::{COUNT_FROM, Inbox, Line, empty_line, inbox_button_width, lines, tally, wants_you};
     use crate::attention::{Event, What};
-    use std::time::{Instant, SystemTime};
+    use std::time::{Duration, Instant, SystemTime};
+
+    // Finishes alone leave the inbox's count quiet; a question or a failure
+    // among them turns it to the waiting color.
+    #[test]
+    fn only_news_that_wants_you_takes_the_waiting_color() {
+        assert!(!wants_you([What::Finished, What::Finished]));
+        let quiet = [
+            What::Exited(0),
+            What::Slept(Duration::from_secs(600)),
+            What::Printed,
+        ];
+        assert!(!wants_you(quiet));
+        assert!(wants_you([What::Finished, What::Waiting]));
+        assert!(wants_you([What::Exited(1)]));
+        assert!(wants_you([What::Failed]));
+        assert!(wants_you([What::Errored]));
+        assert!(wants_you([What::CutOff]));
+        assert!(!wants_you([]));
+    }
 
     #[test]
     fn the_inbox_button_is_wider_only_while_it_shows_a_number() {

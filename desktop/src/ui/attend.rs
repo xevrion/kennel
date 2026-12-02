@@ -3,9 +3,9 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui_kit::*;
 use kennel::term::Activity;
 
-use super::controls::{Tone, badge, tooltip, tooltip_delay};
+use super::controls::{tooltip, tooltip_delay, warn_pill};
 use super::style::px;
-use super::style::{R_XS, S4, S8, Type, TypeExt, small_width};
+use super::style::{S4, S8, Type, TypeExt, small_width};
 use super::theme::Tokens;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
@@ -234,15 +234,7 @@ impl Workspace {
             tooltip(format!("{doing} since {since}"), None)(window, cx)
         };
         let (face, width) = if waiting {
-            // A step shorter than the name's line, so it sits inside it
-            // and the row's height and baselines stay.
-            let (_, line, _) = Type::Small.metrics();
-            let pill = badge(label, Tone::Warn, t)
-                .text_color(t.warn_pill_text)
-                .h(px(line))
-                .px(px(S4))
-                .rounded(px(R_XS));
-            (pill, px(label_width + 2. * S4 + S8))
+            (warn_pill(label, t), px(label_width + 2. * S4 + S8))
         } else {
             let text = div().typ(Type::Caption).text_color(muted).child(label);
             (text, px(label_width + S8))
@@ -258,7 +250,7 @@ impl Workspace {
 }
 
 // A running agent that waits on you or works has a timer.
-fn timed(tab: &Tab) -> bool {
+pub(super) fn timed(tab: &Tab) -> bool {
     tab.run().is_some_and(|run| run.started)
         && matches!(tab.activity, Activity::Blocked | Activity::Working)
 }

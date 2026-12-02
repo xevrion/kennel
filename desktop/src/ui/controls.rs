@@ -1371,6 +1371,25 @@ pub trait Named: StatefulInteractiveElement + Sized {
     fn named_group(self, name: impl Into<SharedString>) -> Self {
         self.role(Role::Group).aria_label(name)
     }
+
+    // A list whose items can hold others, as the sidebar's folders hold
+    // tabs, named like a list box.
+    fn tree(self, name: impl Into<SharedString>) -> Self {
+        self.role(Role::Tree).aria_label(name)
+    }
+
+    // An item of a tree, `level` deep from 1 at the top; the selected one is
+    // read as focused, as an option is. A folder adds aria_expanded.
+    fn tree_item(self, selected: bool, level: usize) -> Self {
+        let el = (self.role(Role::TreeItem))
+            .aria_selected(selected)
+            .aria_level(level);
+        if selected {
+            el.aria_active_descendant()
+        } else {
+            el
+        }
+    }
 }
 
 impl<E: StatefulInteractiveElement + Sized> Named for E {}
@@ -1436,6 +1455,18 @@ pub fn modal_surface(t: &Tokens) -> Div {
 pub fn badge(text: impl Into<SharedString>, tone: Tone, t: &Tokens) -> Div {
     let text: SharedString = text.into();
     badge_face(tone, t).child(text)
+}
+
+// What waits on you at a sidebar row's end, the waiting time, a limit stop
+// or "Braked": a warn badge a step shorter than the name's line, so it sits
+// inside that line and the row's height and baselines stay.
+pub fn warn_pill(text: impl Into<SharedString>, t: &Tokens) -> Div {
+    let (_, line, _) = Type::Small.metrics();
+    badge(text, Tone::Warn, t)
+        .text_color(t.warn_pill_text)
+        .h(px(line))
+        .px(px(S4))
+        .rounded(px(R_XS))
 }
 
 // A pill in the tone's soft fill with its text in the tone, in the label
@@ -2913,6 +2944,14 @@ mod tests {
         assert_eq!(picked.is_selected(), Some(true));
         let (_, other) = node(&div().id("b").option(false));
         assert_eq!(other.is_selected(), Some(false));
+
+        let (role, tree) = node(&div().id("tree").tree("Tabs"));
+        assert_eq!(role, Some(Role::Tree));
+        assert_eq!(tree.label(), Some("Tabs"));
+        let (role, item) = node(&div().id("t").tree_item(true, 2));
+        assert_eq!(role, Some(Role::TreeItem));
+        assert_eq!(item.is_selected(), Some(true));
+        assert_eq!(item.level(), Some(2));
     }
 
     // The chosen row of a list stands out from every plane a list sits on,

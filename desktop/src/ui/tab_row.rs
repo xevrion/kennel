@@ -1,6 +1,6 @@
 use std::f32::consts::FRAC_PI_2;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -14,8 +14,8 @@ use kennel::provider::Provider;
 use kennel::text::{columns, fit, last_folder};
 
 use super::controls::{
-    TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, bare_input, field_shadow, icon, icon_button,
-    keycap, tooltip, tooltip_delay,
+    Named, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, bare_input, field_shadow, icon,
+    icon_button, keycap, tooltip, tooltip_delay, warn_pill,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -34,7 +34,7 @@ use super::theme::{self, Elevation, Tokens, UI_AVG};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
-use crate::app::{Status, Tab};
+use crate::app::{Kennel, Status, Tab};
 use crate::assets::{GIT_BRANCH, USER};
 use crate::{platform, procs};
 
@@ -46,8 +46,8 @@ pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
 // the second line, and a note being written there, move in past it too.
 pub(super) const LEAD_MARK: f32 = ICON + S8;
 
-pub(super) fn lead(tab: &Tab, tabs: &[Tab]) -> f32 {
-    if stands_out(tab, tabs) { LEAD_MARK } else { 0. }
+pub(super) fn lead(tab: &Tab, kennel: &Kennel) -> f32 {
+    MarkColumn::listed(kennel).lead(tab)
 }
 // The box a row's status glyph, a folder's chevron and the sleeping tabs'
 // ring sit centered in, so every first mark lines up down the list.
@@ -84,9 +84,52 @@ pub(super) fn usual_program(tabs: &[Tab]) -> Option<(Provider, Option<&str>)> {
     counts.into_iter().find(|(_, n)| *n == most).map(|(p, _)| p)
 }
 
-// Whether a tab's row shows its program's mark.
-pub(super) fn stands_out(tab: &Tab, tabs: &[Tab]) -> bool {
-    mixes_programs(tabs) && usual_program(tabs) != Some(program_of(tab))
+// Where the rows' program marks go. Only the rows that run something
+// other than most show one, so one shell among thirty claude tabs reads at
+// once. Once more than a third of the rows show a mark, they are no longer
+// exceptions: then every row keeps the mark's column, empty on the rows
+// that run the usual program, so all the names start on one edge. The
+// usual program is the one most of the window's tabs run, wherever they
+// are, so a tab's mark stays as folders fold; the third counts only the
+// rows the sidebar lists, which are what the edge is seen on.
+pub(super) struct MarkColumn<'a> {
+    usual: Option<(Provider, Option<&'a str>)>,
+    every_row: bool,
+}
+
+impl<'a> MarkColumn<'a> {
+    // Over the sidebar's rows: a tab in a folded folder, a hidden sleeping
+    // one or another workspace's has none.
+    pub(super) fn listed(kennel: &'a Kennel) -> MarkColumn<'a> {
+        let tabs = &kennel.tabs;
+        let listed = (0..tabs.len()).filter(|&i| !kennel.hidden(i));
+        MarkColumn::of(tabs, listed.map(|i| &tabs[i]))
+    }
+
+    pub(super) fn of(tabs: &'a [Tab], listed: impl Iterator<Item = &'a Tab>) -> MarkColumn<'a> {
+        let usual = usual_program(tabs).filter(|_| mixes_programs(tabs));
+        let (mut rows, mut marked) = (0, 0);
+        for tab in listed {
+            rows += 1;
+            marked += usize::from(usual.is_some_and(|usual| program_of(tab) != usual));
+        }
+        MarkColumn {
+            usual,
+            every_row: marked * 3 > rows,
+        }
+    }
+
+    pub(super) fn shows(&self, tab: &Tab) -> bool {
+        self.usual.is_some_and(|usual| program_of(tab) != usual)
+    }
+
+    // How far the row's name moves in past the column.
+    pub(super) fn lead(&self, tab: &Tab) -> f32 {
+        match self.every_row || self.shows(tab) {
+            true => LEAD_MARK,
+            false => 0.,
+        }
+    }
 }
 
 // The color of a word at a row's end: quiet, waiting on you (a limit
@@ -121,6 +164,34 @@ pub(super) fn status_slot(mark: impl IntoElement) -> Div {
         .size(px(STATUS_SLOT))
         .child(mark)
 }
+// What a screen reader says after a row's name: its status as the glyph's
+// tooltip says it, how long it has waited on you or worked once that is a
+// minute, a finished turn you haven't looked at, and the words at the row's
+// end that stop it ("waiting on you, 3 minutes"). `quiet` is a status the
+// row shows no glyph for, which the done dot stands in for.
+fn row_description(
+    said: &str,
+    timed: Option<Duration>,
+    unseen: bool,
+    quiet: bool,
+    stops: &[&str],
+) -> String {
+    let mut parts = vec![match unseen && quiet {
+        true => "Finished, not seen yet".to_string(),
+        false => said.to_string(),
+    }];
+    parts.extend(
+        timed
+            .filter(|t| *t >= Duration::from_secs(60))
+            .map(crate::attention::waited),
+    );
+    if unseen && !quiet {
+        parts.push("not seen yet".into());
+    }
+    parts.extend(stops.iter().map(|s| s.to_string()));
+    parts.join(", ")
+}
+
 // Branches too usual to be worth a place on the row.
 const USUAL: [&str; 2] = ["main", "master"];
 // The strip a row's actions sit in, 4 px in from its right edge: 24 px
@@ -161,15 +232,36 @@ enum Where {
 
 fn where_it_works(
     branch: Option<&str>,
+    folder_branch: Option<&str>,
     folder: String,
     sidebar_folder: Option<&str>,
 ) -> Option<Where> {
     if let Some(branch) = branch {
-        return Some(Where::Branch(branch.to_string()));
+        // The folder's usual branch would only repeat down its rows. Its
+        // folder doesn't stand in: a row that names no branch is on main.
+        return (Some(branch) != folder_branch).then(|| Where::Branch(branch.to_string()));
     }
     let repeats =
         sidebar_folder.is_some_and(|name| name.trim().to_lowercase() == folder.to_lowercase());
     (!repeats).then_some(Where::Folder(folder))
+}
+
+// The branch most of a folder's tabs show, the first in the list on a
+// tie, while every one of them shows a branch. A tab on main, or on no
+// branch, names none, so leaving the usual branch out beside it would make
+// the two look alike: then every tab says its own. None unless at least
+// two share it, since one tab's branch repeats nothing.
+fn usual_branch<'a>(branches: impl Iterator<Item = Option<&'a str>>) -> Option<&'a str> {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for branch in branches {
+        let branch = branch?;
+        match counts.iter_mut().find(|(b, _)| *b == branch) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((branch, 1)),
+        }
+    }
+    let most = counts.iter().map(|(_, n)| *n).max().filter(|&n| n >= 2)?;
+    counts.into_iter().find(|(_, n)| *n == most).map(|(b, _)| b)
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -242,6 +334,16 @@ impl Workspace {
         }
         self.save(cx);
         cx.notify();
+    }
+
+    // The branch a tab's row would name: main and master go without
+    // saying, and a worktree always says which.
+    fn shown_branch(&self, tab: &Tab) -> Option<&str> {
+        self.branches.of(tab).and_then(|place| {
+            let label = place.head.label();
+            let usual = matches!(place.head, Head::Branch(_)) && USUAL.contains(&label);
+            (place.worktree.is_some() || !usual).then_some(label)
+        })
     }
 
     fn renaming(&self, target: &Renaming) -> Option<&Entity<InputState>> {
@@ -440,14 +542,18 @@ impl Workspace {
         let tab = &self.kennel.tabs[index];
         let id = tab.id;
         let active = index == self.kennel.active;
-        // Its pane while the workspace on screen is split: the row is on
-        // screen, which its fill says. The pane header's map says where.
+        // Its pane while the workspace on screen is split and the pane is
+        // drawn: the row is on screen, which its fill says. A pane left out
+        // for room isn't; the "+2 hidden" chip says so. The pane header's
+        // map says where.
         let place = (self.kennel.places() > 1)
             .then(|| self.kennel.place_of(index))
-            .flatten();
+            .flatten()
+            .filter(|_| self.kennel.drawn.contains(&id));
         let shape = Shape::of(tab);
         let asleep = shape == Shape::Sleeping;
-        let indent = NEST * self.kennel.tab_depth(index) as f32;
+        let depth = self.kennel.tab_depth(index);
+        let indent = NEST * depth as f32;
         let group: SharedString = format!("row-{id}").into();
         let two_lines = self.prefs.two_line_rows;
         // The active row is lifted out of the list as controls::lift does,
@@ -510,7 +616,15 @@ impl Workspace {
             prompt.as_ref().map(|(m, _)| m),
             share.as_ref().map(|(m, _)| m),
         ];
-        let memory_room = memory_room + marks.into_iter().flatten().map(room_of).sum::<Pixels>();
+        // A stop that waits on you, a limit or a brake's, is a pill like the
+        // waiting timer's, a little wider than its word.
+        let prompt_stops = prompt.as_ref().is_some_and(|(_, ink)| *ink == Ink::Warn);
+        let share_stops = share.as_ref().is_some_and(|(_, braked)| *braked);
+        let pill = |stops: bool| px(if stops { 2. * S4 } else { 0. });
+        let memory_room = memory_room
+            + marks.into_iter().flatten().map(room_of).sum::<Pixels>()
+            + pill(prompt_stops)
+            + pill(share_stops);
         // What of those follows the name on a one-line row: the share
         // waits for the second line, but a brake's stop never does.
         let braked = share
@@ -525,7 +639,9 @@ impl Workspace {
         .into_iter()
         .flatten()
         .map(room_of)
-        .sum::<Pixels>();
+        .sum::<Pixels>()
+            + pill(prompt_stops)
+            + pill(braked.is_some());
         let runaway = runaway.map(|(mark, tip, _)| {
             div()
                 .id(("row-runaway", id))
@@ -539,7 +655,8 @@ impl Workspace {
         // While the list mixes programs, the rows that run something other
         // than most of them show its mark before the name, past the status
         // slot, and their name moves in past it.
-        let lead = lead(tab, &self.kennel.tabs);
+        let column = MarkColumn::listed(&self.kennel);
+        let lead = column.lead(tab);
         // The list's side padding, the row's own and the second line's indent.
         let row_room = px(self.sidebar.width
             - LIST_LEFT
@@ -618,11 +735,22 @@ impl Workspace {
                 .child(icon(USER, ICON_SM, second))
                 .child(name)
         });
-        // main and master go without saying; a worktree always says which.
-        let branch = self.branches.of(tab).and_then(|place| {
-            let label = place.head.label();
-            let usual = matches!(place.head, Head::Branch(_)) && USUAL.contains(&label);
-            (place.worktree.is_some() || !usual).then_some(label)
+        let branch = self.shown_branch(tab);
+        // The branch most of the folder's tabs are on goes without saying
+        // on each of them, as main does, while the second line has more to
+        // say; it is never left blank for it. Only that line says a branch.
+        let says_more = account.is_some()
+            || port.is_some()
+            || memory.is_some()
+            || changes.is_some()
+            || runaway.is_some()
+            || prompt.is_some()
+            || share.is_some();
+        let in_folder = (tab.spec.folder.as_deref()).filter(|_| two_lines && says_more);
+        let folder_branch = in_folder.and_then(|folder| {
+            let tabs = self.kennel.tabs.iter();
+            let in_folder = tabs.filter(|t| t.spec.folder.as_deref() == Some(folder));
+            usual_branch(in_folder.map(|t| self.shown_branch(t)))
         });
         let sidebar_folder = (tab.spec.folder.as_deref())
             .and_then(|f| self.kennel.folder(f))
@@ -630,7 +758,7 @@ impl Workspace {
         let folder = last_folder(&tab.spec.cwd, &self.kennel.home);
         // The whole path, cut nowhere, is the tooltip's.
         let full = tilde(&tab.spec.cwd, &self.kennel.home);
-        let place = where_it_works(branch, folder, sidebar_folder).map(|place| {
+        let place = where_it_works(branch, folder_branch, folder, sidebar_folder).map(|place| {
             let (text, mark, tip) = match place {
                 Where::Branch(name) => {
                     let tip = format!("{name}, in {full}");
@@ -721,7 +849,12 @@ impl Workspace {
             None if unseen_end => Some(marks::unseen(&t)),
             None => None,
         };
-        let program = (lead > 0.).then(|| marks::tab(&tab.spec, &self.kennel.agents, ink, &t));
+        // The usual program's rows leave the column empty when every row
+        // keeps it.
+        let program = (lead > 0.).then(|| match column.shows(tab) {
+            true => marks::tab(&tab.spec, &self.kennel.agents, ink, &t).into_any_element(),
+            false => div().flex_none().w(px(ICON)).into_any_element(),
+        });
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
         // A bigger target than the glyph, without moving it: the padding
@@ -769,6 +902,12 @@ impl Workspace {
         let gap = |el: Div| el.flex_none().ml(px(S8));
         let word =
             |text: String, color: Hsla| gap(div()).typ(Type::Caption).text_color(color).child(text);
+        // Quiet words in Caption; a stop in the waiting timer's pill, so
+        // every "your move" on a row is one kind of mark.
+        let mark_word = |text: String, ink: Ink| match ink {
+            Ink::Warn => gap(warn_pill(text, &t)),
+            ink => word(text, ink.color(muted, &t)),
+        };
         let (extras, line_2) = if two_lines {
             let line_2 = div()
                 .flex()
@@ -794,10 +933,10 @@ impl Workspace {
                 .children(memory.map(|m| gap(div()).typ(Type::Caption).child(m)))
                 .children(changes.map(|m| m.typ(Type::Caption)))
                 .children(runaway.map(|m| m.typ(Type::Caption)))
-                .children(prompt.map(|(m, ink)| word(m, ink.color(muted, &t))))
+                .children(prompt.map(|(m, ink)| mark_word(m, ink)))
                 .children(share.map(|(m, braked)| {
                     let ink = if braked { Ink::Warn } else { Ink::Muted };
-                    word(m, ink.color(muted, &t))
+                    mark_word(m, ink)
                 }));
             let extras = div().flex().items_center().children(timer);
             (Some(extras), Some(line_2))
@@ -809,8 +948,8 @@ impl Workspace {
                 .text_color(muted)
                 .whitespace_nowrap()
                 .children(runaway)
-                .children(prompt.map(|(m, ink)| word(m, ink.color(muted, &t))))
-                .children(braked.map(|m| word(m, Ink::Warn.color(muted, &t))))
+                .children(prompt.map(|(m, ink)| mark_word(m, ink)))
+                .children(braked.map(|m| mark_word(m, Ink::Warn)))
                 .children(changes)
                 .children(timer);
             (Some(extras), None)
@@ -828,8 +967,28 @@ impl Workspace {
             .children(extras)
             .children(mark);
         let height = self.row_height();
+        let timed = super::attend::timed(tab).then(|| now.saturating_duration_since(tab.changed));
+        let stops: Vec<&str> = [
+            prompt_stops.then_some("stopped at its usage limit"),
+            share_stops.then_some("stopped by its brake"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let description = row_description(
+            &Shape::explain(tab),
+            timed,
+            tab.unseen,
+            shape == Shape::Running,
+            &stops,
+        );
         let row = div()
             .id(("row", id))
+            // An item of the "Tabs" tree, under its folder, selected while
+            // it is the open tab, named as the row shows it.
+            .tree_item(active, depth + 1)
+            .aria_label(tab.name())
+            .aria_description(description)
             .group(group.clone())
             .relative()
             .flex()
@@ -981,7 +1140,8 @@ impl Workspace {
         // The tabs of the folders inside it count too: folded, it stands
         // for all of them.
         let tabs: Vec<&Tab> = self.kennel.in_tree(&folder.id).collect();
-        let indent = NEST * self.kennel.depth(index) as f32;
+        let depth = self.kennel.depth(index);
+        let indent = NEST * depth as f32;
         let collapsed = folder.collapsed;
         // A folded folder still says what its tabs are up to, most urgent first.
         let summary = collapsed.then(|| summary(&tabs)).flatten();
@@ -1124,8 +1284,23 @@ impl Workspace {
                     el.group_hover(group.clone(), |s| s.invisible())
                 })
         };
+        // An item of the "Tabs" tree too, holding its tabs, read as folded
+        // or open, with how many tabs it holds and, folded, what they are
+        // up to.
+        let tabs_said = match tabs.len() {
+            1 => "1 tab".to_string(),
+            n => format!("{n} tabs"),
+        };
+        let said = match summary.filter(|shape| marks::worth_showing(*shape)) {
+            Some(shape) => format!("{tabs_said}, {}", shape.label().to_lowercase()),
+            None => tabs_said,
+        };
         div()
             .id(("folder", index))
+            .tree_item(false, depth + 1)
+            .aria_expanded(!collapsed)
+            .aria_label(format!("{} folder", folder.name))
+            .aria_description(said)
             .group(group)
             .relative()
             .flex()
@@ -1267,11 +1442,12 @@ pub(super) fn rename_input(
 #[cfg(test)]
 mod tests {
     use super::{
-        ACCOUNT_CHARS, UI_AVG, Where, folder_name_room, mixes_programs, name_clipped, stands_out,
-        usual_program, where_it_works,
+        ACCOUNT_CHARS, LEAD_MARK, MarkColumn, UI_AVG, Where, folder_name_room, mixes_programs,
+        name_clipped, row_description, usual_branch, usual_program, where_it_works,
     };
     use crate::app::Tab;
     use kennel::provider::Provider;
+    use std::time::Duration;
 
     fn tab(id: u64, provider: Provider, agent: Option<&str>) -> Tab {
         let spec = kennel::state::TabSpec {
@@ -1294,6 +1470,39 @@ mod tests {
             account: None,
         };
         Tab::new(id, spec)
+    }
+
+    // A screen reader hears what the row's glyph, timer and end say.
+    #[test]
+    fn a_row_says_its_status_and_timer_in_words() {
+        let min = |m: u64| Some(Duration::from_secs(60 * m));
+        assert_eq!(
+            row_description("Waiting on you", min(3), false, false, &[]),
+            "Waiting on you, 3 minutes"
+        );
+        // Under a minute the timer says nothing yet.
+        assert_eq!(
+            row_description("Working", Some(Duration::from_secs(20)), false, false, &[]),
+            "Working"
+        );
+        assert_eq!(
+            row_description("Running", None, true, true, &[]),
+            "Finished, not seen yet"
+        );
+        assert_eq!(
+            row_description("Asleep", None, true, false, &[]),
+            "Asleep, not seen yet"
+        );
+        assert_eq!(
+            row_description(
+                "Running",
+                None,
+                false,
+                true,
+                &["stopped at its usage limit"]
+            ),
+            "Running, stopped at its usage limit"
+        );
     }
 
     // A row's program mark shows only while the tabs run more than one.
@@ -1328,17 +1537,89 @@ mod tests {
             tab(4, Provider::Shell, Some("mine")),
         ];
         assert_eq!(usual_program(&list), Some((Provider::Claude, None)));
-        let shown: Vec<bool> = list.iter().map(|t| stands_out(t, &list)).collect();
+        let shown: Vec<bool> = list
+            .iter()
+            .map(|t| MarkColumn::of(&list, list.iter()).shows(t))
+            .collect();
         assert_eq!(shown, [false, true, false, true]);
         let tie = [
             tab(1, Provider::Codex, None),
             tab(2, Provider::Claude, None),
         ];
         assert_eq!(usual_program(&tie), Some((Provider::Codex, None)));
-        assert!(stands_out(&tie[1], &tie));
+        assert!(MarkColumn::of(&tie, tie.iter()).shows(&tie[1]));
         let one = [tab(1, Provider::Claude, None)];
-        assert!(!stands_out(&one[0], &one));
+        assert!(!MarkColumn::of(&one, one.iter()).shows(&one[0]));
         assert_eq!(usual_program(&[]), None);
+    }
+
+    // One shell among many claude tabs keeps the claude names on the edge
+    // they always had. Past a third of the rows with a mark, every row
+    // keeps the mark's column, so the names start on one edge.
+    #[test]
+    fn names_share_one_edge_once_marks_are_common() {
+        let mut few: Vec<Tab> = (0..9).map(|i| tab(i, Provider::Claude, None)).collect();
+        few.push(tab(9, Provider::Shell, None));
+        let column = MarkColumn::of(&few, few.iter());
+        assert_eq!(column.lead(&few[0]), 0.);
+        assert_eq!(column.lead(&few[9]), LEAD_MARK);
+        // 5 of 15 is a third, still the exception.
+        let mut third: Vec<Tab> = (0..10).map(|i| tab(i, Provider::Claude, None)).collect();
+        third.extend((10..15).map(|i| tab(i, Provider::Shell, None)));
+        assert_eq!(MarkColumn::of(&third, third.iter()).lead(&third[0]), 0.);
+        // 6 of 15 is past it: the claude rows keep the empty column.
+        third.push(tab(15, Provider::Codex, None));
+        third.remove(0);
+        let column = MarkColumn::of(&third, third.iter());
+        assert!(third.iter().all(|t| column.lead(t) == LEAD_MARK));
+        assert!(!column.shows(&third[0]));
+        assert!(column.shows(&third[14]));
+        // Only the rows listed count toward the third: with the shells
+        // folded away, the claude rows keep their edge, and a shell still
+        // shows its mark when it is listed again.
+        let listed = third.iter().filter(|t| t.spec.provider == Provider::Claude);
+        let column = MarkColumn::of(&third, listed);
+        assert_eq!(column.lead(&third[0]), 0.);
+        assert!(column.shows(&third[14]));
+        // A list of one program has no column at all.
+        let same: Vec<Tab> = (0..4).map(|i| tab(i, Provider::Codex, None)).collect();
+        let column = MarkColumn::of(&same, same.iter());
+        assert!(
+            same.iter()
+                .all(|t| column.lead(t) == 0. && !column.shows(t))
+        );
+    }
+
+    // The branch most of a folder's tabs share goes without saying on
+    // their rows while every tab shows a branch; a tab on another branch
+    // still says it.
+    #[test]
+    fn a_folders_usual_branch_is_left_out() {
+        let three = [Some("fix/webhooks"), Some("fix/webhooks"), Some("v3")];
+        assert_eq!(usual_branch(three.into_iter()), Some("fix/webhooks"));
+        assert_eq!(usual_branch([Some("a"), Some("b")].into_iter()), None);
+        assert_eq!(usual_branch([Some("a"), None].into_iter()), None);
+        // Beside a tab on main, which names no branch, every branch stays,
+        // or the tabs on "a" would look like the ones on main.
+        let main = [Some("a"), Some("a"), Some("a"), None, None];
+        assert_eq!(usual_branch(main.into_iter()), None);
+        let tie = [None, Some("a"), None, Some("a")];
+        assert_eq!(usual_branch(tie.into_iter()), None);
+        assert_eq!(
+            usual_branch([Some("b"), Some("a"), Some("a"), Some("b")].into_iter()),
+            Some("b")
+        );
+        // Nor does its folder stand in, which would read as main.
+        let folder = || "billing-service".to_string();
+        let usual = Some("fix/webhooks");
+        assert_eq!(
+            where_it_works(Some("fix/webhooks"), usual, folder(), Some("billing")),
+            None
+        );
+        assert_eq!(
+            where_it_works(Some("v3"), usual, folder(), Some("billing")),
+            Some(Where::Branch("v3".into()))
+        );
     }
 
     // A nested folder in a narrow sidebar, with a race's tally, leaves its
@@ -1386,16 +1667,16 @@ mod tests {
     fn the_second_line_says_where_the_tab_works_once() {
         let folder = || "kennel".to_string();
         assert_eq!(
-            where_it_works(Some("fix-resume"), folder(), Some("kennel")),
+            where_it_works(Some("fix-resume"), None, folder(), Some("kennel")),
             Some(Where::Branch("fix-resume".into()))
         );
-        assert_eq!(where_it_works(None, folder(), Some("Kennel ")), None);
+        assert_eq!(where_it_works(None, None, folder(), Some("Kennel ")), None);
         assert_eq!(
-            where_it_works(None, folder(), Some("client: acme")),
+            where_it_works(None, None, folder(), Some("client: acme")),
             Some(Where::Folder("kennel".into()))
         );
         assert_eq!(
-            where_it_works(None, folder(), None),
+            where_it_works(None, None, folder(), None),
             Some(Where::Folder("kennel".into()))
         );
     }
