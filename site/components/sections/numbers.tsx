@@ -39,7 +39,7 @@ export function Numbers() {
         <div className="relative px-6 py-4 sm:px-10">
           <Dashes className="absolute inset-x-0 top-0" />
           <p className="t-small text-smoke">
-            Measured with scripts/bench.sh on one Linux laptop (Fedora 43, i7-14700HX) with five shell tabs, on 2026-10-17, and not measured again since; memory is PSS. A Mac, measured another way, has its own figures in the guide. Settings › About shows your own: Kennel&apos;s memory, CPU and start time, and each tab&apos;s memory
+            Measured with scripts/bench.sh on one Linux laptop (Fedora 43, i7-14700HX) with five shell tabs, on 2026-10-17, and not measured again since; memory is PSS. On a MacBook Pro (Apple M6), measured by hand on 2026-12-01 with five shell tabs: 0.28 seconds to the first frame (0.50 on a busy machine) and 0.34% of one core when idle. Waking a tab costs Kennel about 20 milliseconds there, with undo off; the rest is your agent starting up. A Mac&apos;s memory is measured another way, so it is only in the guide. Settings › About shows your own: Kennel&apos;s memory, CPU and start time, and each tab&apos;s memory
             (that card is not yet tried on a screen).{" "}
             <a
               className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
