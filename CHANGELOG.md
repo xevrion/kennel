@@ -13,6 +13,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
   such as “Waiting on you, 3 minutes” or “Finished, not seen yet”, and each folder how many
   tabs it holds and whether it is open. The sessions under Elsewhere are a list of their
   own. This has not been tried with a screen reader yet.
+- With the sidebar hidden, the show sidebar button carries a small dot in the waiting color
+  while any tab waits on you, and its name says how many.
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents Kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
@@ -98,6 +100,15 @@ Every change you can see or feel in Kennel, newest first. The format follows
   check.
 - While the window has no tabs, Elsewhere leaves out the sessions the welcome already lists
   under Recent.
+- An asleep or exited tab offers Wake once, in the bar or card at the foot of its pane: the
+  pane header no longer has a second wake button. The wake key still works.
+- The card for an exited or failed tab is the state bar grown upward: it sits on the bar's
+  foot, as wide as the bar, says what happened and the last output, and keeps its buttons on
+  the right where the bar's are. It no longer repeats the program, folder and note the pane
+  header shows.
+- The layout map in a split's pane headers marks the pane with the keys in the text color
+  instead of the accent color, which in Kennel's own themes is the orange of a tab waiting
+  on you.
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
   Start menu, Task Manager, Scoop and winget say Kennel. Installing over kennel.app, with

@@ -1154,8 +1154,10 @@ pub(super) fn map_label(kennel: &Kennel, place: usize, hiding: bool) -> String {
 }
 
 // A small picture of the layout: each pane a cell, `place` filled in the
-// muted text color, the focused one in the accent. Drawn from rectangles,
-// like the status marks.
+// muted text color, the focused one in the primary text color. It says
+// where you are, not that anything wants you, so it spends no accent: in
+// kennel's own themes the accent is the waiting color. Drawn from
+// rectangles, like the status marks.
 pub(super) fn layout_map(columns: &[Column], place: usize, focus: usize, t: &Tokens) -> Div {
     let gap = 1.;
     let area = Rect {
@@ -1168,12 +1170,7 @@ pub(super) fn layout_map(columns: &[Column], place: usize, focus: usize, t: &Tok
         .into_iter()
         .enumerate()
         .map(|(i, r)| {
-            let fill = match i {
-                _ if i == place && i == focus => t.accent,
-                _ if i == place => t.text_muted,
-                _ => transparent_black(),
-            };
-            let edge = if i == focus { t.accent } else { t.text_muted };
+            let (fill, edge) = map_cell(i == place, i == focus, t);
             div()
                 .absolute()
                 .left(px(r.x))
@@ -1193,6 +1190,21 @@ pub(super) fn layout_map(columns: &[Column], place: usize, focus: usize, t: &Tok
         .children(cells)
 }
 
+// A map cell's fill and edge: the pane with the keys in the primary text
+// color, the rest in the muted one, and only this header's own pane
+// filled.
+fn map_cell(here: bool, focused: bool, t: &Tokens) -> (Hsla, Hsla) {
+    let ink = match focused {
+        true => t.text_primary,
+        false => t.text_muted,
+    };
+    let fill = match here {
+        true => ink,
+        false => transparent_black(),
+    };
+    (fill, ink)
+}
+
 #[cfg(test)]
 mod tests {
     use gpui_kit::{
@@ -1204,6 +1216,43 @@ mod tests {
     use crate::app::Aim;
     use crate::ui::headless::Headless;
     use kennel::spaces::{Column, Rect, fitted};
+
+    // The layout map says where you are in text colors, never the accent,
+    // and the pane with the keys stands out from the rest in every theme.
+    #[test]
+    fn the_layout_map_is_neutral_and_marks_the_focused_pane() {
+        use super::map_cell;
+        use crate::ui::color::contrast;
+        use crate::ui::palettes::PALETTES;
+        use crate::ui::theme::derived;
+        use gpui_kit::transparent_black;
+        for palette in PALETTES {
+            let t = derived(palette.id);
+            let id = palette.id;
+            assert_eq!(map_cell(true, true, t), (t.text_primary, t.text_primary));
+            assert_eq!(map_cell(true, false, t), (t.text_muted, t.text_muted));
+            assert_eq!(
+                map_cell(false, true, t),
+                (transparent_black(), t.text_primary)
+            );
+            assert_eq!(
+                map_cell(false, false, t),
+                (transparent_black(), t.text_muted)
+            );
+            for here in [true, false] {
+                for focused in [true, false] {
+                    let (fill, edge) = map_cell(here, focused, t);
+                    assert!(fill != t.accent && edge != t.accent, "{id}");
+                }
+            }
+            let (on, off) = (
+                contrast(t.text_primary, t.bg_pane),
+                contrast(t.text_muted, t.bg_pane),
+            );
+            assert!(off >= 3., "{id}: an unfocused cell {off:.2} < 3");
+            assert!(on > off, "{id}: the focused cell doesn't stand out");
+        }
+    }
 
     #[test]
     fn what_is_held_lands_on_the_panes_or_as_a_pane_on_the_list() {
@@ -1325,6 +1374,8 @@ mod tests {
         let bar = body(&cards, "pub(super) fn render_state_bar(");
         assert!(bar.contains("spared.set(first.zip(children.last())"));
         let pane = read("pane.rs");
+        // The card stands on the state bar's foot, not in the middle.
+        assert!(body(&pane, "pub(super) fn render_pane(").contains(".child(card_dock(card))"));
         let buttons = body(&pane, "fn tab_buttons(");
         assert!(buttons.contains("closes.insert(id, bounds)"));
         assert!(buttons.contains("this.close_pane_of(id, window, cx)"));
