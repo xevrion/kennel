@@ -12,8 +12,9 @@ Every change you can see or feel in Kennel, newest first. The format follows
   a laptop. All Keys lists both.
 
 - Screen readers hear toasts as they show (an error at once), and a tab that starts waiting
-  on you, finishes or stops on an error while you are in the window, where no notification
-  says it. Not tried with VoiceOver, Orca or Narrator yet.
+  on you, finishes or stops on an error while you are in the window, when no notification
+  went for it. The same news from a tab is said once until you look at it or a few seconds
+  pass, as a notification is. Not tried with VoiceOver, Orca or Narrator yet.
 
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents Kennel knows, in their own
@@ -61,11 +62,13 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Changed
 
-- `Ctrl+F6` (`⌘F6` on a Mac) lands on the newest toast's first button while one is up, so
-  its Undo or Copy can be reached before it goes. A toast that would go while you were
-  last typing stays as long again first.
+- `Ctrl+F6` (`⌃⌘B` or `⌘F6` on a Mac) lands on the newest toast's first button while one
+  is up, so its Undo or Copy can be reached before it goes; pressed again it goes on to the
+  window's buttons, and once more back to the terminal. A toast that would go while the
+  keys are on the window's buttons, or while a screen reader is on, stays as long again
+  first.
 
-- A toast's button, like "Wake Them" or "Undo", has a quiet fill at rest, so it reads as a
+- A toast's button, like “Wake Them” or “Undo”, has a quiet fill at rest, so it reads as a
   button and not as more of the toast's words.
 
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel

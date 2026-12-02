@@ -25,7 +25,7 @@ use super::style::{
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
 use crate::app::Placing;
-use crate::notify::News;
+use crate::notify::{News, Shown};
 
 const SHOW_FOR: Duration = Duration::from_secs(4);
 // Errors say what went wrong and where, which takes longer to read.
@@ -307,11 +307,14 @@ pub struct Toasts {
     away: bool,
     // What kennel could not save last time it tried (Workspace::saved).
     failing: Vec<Saving>,
-    // The last news about a tab said to a screen reader (speak_news), and
-    // how many have been, which names its node: the same words again are
-    // a new node, and said again.
-    said: Option<String>,
+    // The last news about a tab said to a screen reader (speak_news), how
+    // urgently, and how many have been, which names its node: the same
+    // words again are a new node, and said again.
+    said: Option<(String, accesskit::Live)>,
     spoken: u64,
+    // What each tab last said that way, so the same news is held back for
+    // notify's gap, as a notification would be.
+    pub(super) heard: Shown,
 }
 
 // Where a toast stands in the stack: px above its bottom, how far back it
@@ -589,35 +592,37 @@ impl Workspace {
         cx.notify();
     }
 
-    // Says a tab's news to a screen reader as it happens, as a toast's
-    // words are: it started waiting on you, finished or stopped on an
-    // error. Where a notification says it (speaks), that is left to it.
-    // `focused`: kennel's window has focus.
+    // Says a tab's news to a screen reader in the window, as a toast's
+    // words are, when no notification went for it (send_news): it started
+    // waiting on you, finished or stopped on an error. Only while you are
+    // in the window, never for a snoozed tab, and the same news again only
+    // after notify's gap or once you have looked at the tab, as Shown
+    // holds a notification back. `body` is what the notification would
+    // have said under the tab's name.
     pub(super) fn speak_news(
         &mut self,
         id: u64,
         news: News,
-        focused: bool,
+        body: &str,
         cx: &mut Context<Workspace>,
     ) {
-        if !matches!(news, News::Waiting | News::Finished | News::Failed) {
+        let Some(live) = spoken_live(news) else {
+            return;
+        };
+        let snoozed = (self.kennel.nudges.snoozed(id, std::time::SystemTime::now())).is_some();
+        // As of the last frame: send_news may run inside the window's own
+        // update, where it can't be asked.
+        if !self.front || snoozed {
             return;
         }
-        let active = self.kennel.tab().map(|t| t.id) == Some(id);
-        let notifying = self.prefs.notify && self.bus.is_some();
-        let snoozed = (self.kennel.nudges.snoozed(id, std::time::SystemTime::now())).is_some();
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
-        if !speaks(focused, active, notifying, snoozed) {
+        let said = format!("{}: {body}", tab.name());
+        if self.toasts.heard.claim(id, news, Instant::now()).is_none() {
             return;
         }
-        let said = format!(
-            "{}: {}",
-            tab.name(),
-            news.text(crate::notify::who(&tab.spec))
-        );
-        self.toasts.said = Some(said);
+        self.toasts.said = Some((said, live));
         self.toasts.spoken += 1;
         cx.notify();
     }
@@ -941,6 +946,11 @@ impl Workspace {
         took
     }
 
+    // The keys are on one of the toasts' buttons.
+    pub(super) fn keys_on_toast(&self, window: &Window, cx: &App) -> bool {
+        (self.toasts.list.iter()).any(|t| t.focus.contains_focused(window, cx))
+    }
+
     // KENNEL_DEMO's toast-act: a click on the newest toast's action.
     #[cfg(debug_assertions)]
     pub(super) fn act_newest(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -1125,7 +1135,7 @@ impl Workspace {
             .toasts
             .said
             .clone()
-            .map(|text| (self.toasts.spoken, text));
+            .map(|said| (self.toasts.spoken, said));
         Some(
             div()
                 .relative()
@@ -1168,11 +1178,10 @@ impl Workspace {
                 // A tab's news that no toast says reaches a screen reader
                 // as a status line nobody sees. Its node stays until the
                 // next, so moving through the window finds the last.
-                .when_some(said, |el, (spoken, text)| {
+                .when_some(said, |el, (spoken, (text, live))| {
                     el.a11y_synthetic_children(move |nodes| {
                         let mut node = accesskit::Node::new(Role::Status);
-                        node.set_value(text);
-                        node.set_live(accesskit::Live::Polite);
+                        live_text(&mut node, &text, live);
                         let id = nodes.synthetic_node_id(("said", spoken));
                         nodes.push_child(id, node);
                     })
@@ -1565,16 +1574,12 @@ fn render_toast(
     // Each toast is a status line a screen reader says as it shows, and
     // again when its words change in place; an error at once, the rest
     // when it is next quiet. Not on its way out.
-    let live = match toast.note {
-        _ if toast.leaving => accesskit::Live::Off,
-        Note::Error => accesskit::Live::Assertive,
-        _ => accesskit::Live::Polite,
-    };
+    let live = toast_live(toast.note, toast.leaving);
+    let words = toast.text.clone();
     div()
         .id(("toast", serial))
         .role(Role::Status)
-        .aria_value(toast.text.clone())
-        .a11y_synthetic_children(move |nodes| nodes.parent_node().set_live(live))
+        .a11y_synthetic_children(move |nodes| live_text(nodes.parent_node(), &words, live))
         .group(TOAST)
         .absolute()
         .left(px(inset + look.swipe))
@@ -1652,10 +1657,12 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
     };
     cx.spawn(async move |this, cx| {
         cx.background_executor().timer(wait).await;
-        // The keys were used last: whoever reads it may be on the way to
-        // it with them (focus-controls), so it stays as long again, once.
+        // Someone who goes by the keys alone may be on the way to it
+        // (focus-controls), so it stays as long again, once: the keys
+        // were used last, and are on the window's buttons or a screen
+        // reader is on. Typing in a terminal alone keeps its time.
         let window = this.update(cx, |this, _| this.window).ok().flatten();
-        let keys = window.is_some_and(|window| cx.update(|cx| typing(window, cx)));
+        let keys = window.is_some_and(|window| cx.update(|cx| on_the_way(window, cx)));
         if keys {
             cx.background_executor().timer(wait).await;
         }
@@ -1673,21 +1680,44 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
     })
 }
 
-// Whether a tab's news is said to a screen reader in the window: only
-// while you are in it, and not where a notification says it already,
-// which is any tab but the open one while notifications are on
-// (notify::say). A snoozed tab keeps quiet.
-fn speaks(focused: bool, active: bool, notifying: bool, snoozed: bool) -> bool {
-    focused && !snoozed && (active || !notifying)
+// How a toast's status line is said: an error at once, the rest when
+// the screen reader is next quiet, and nothing on its way out.
+fn toast_live(note: Note, leaving: bool) -> accesskit::Live {
+    match note {
+        _ if leaving => accesskit::Live::Off,
+        Note::Error => accesskit::Live::Assertive,
+        _ => accesskit::Live::Polite,
+    }
 }
 
-// Whether the last input in the window came from the keyboard. Asked of
-// the window alone, outside the Workspace's own update.
-fn typing(window: WindowHandle<Workspace>, cx: &mut App) -> bool {
-    cx.update_window(window.into(), |_, window, _| {
-        window.last_input_was_keyboard()
-    })
-    .unwrap_or(false)
+// How a tab's news is said in the window (speak_news): an error at once,
+// a wait or a finish when it is next quiet. None for the rest, which say
+// nothing there.
+fn spoken_live(news: News) -> Option<accesskit::Live> {
+    match news {
+        News::Failed => Some(accesskit::Live::Assertive),
+        News::Waiting | News::Finished => Some(accesskit::Live::Polite),
+        _ => None,
+    }
+}
+
+// A live status line's words, as both its name and its value: VoiceOver
+// says a live node's value, while Narrator and Orca say only a node that
+// has a name, which for a status comes from its label alone.
+fn live_text(node: &mut accesskit::Node, text: &str, live: accesskit::Live) {
+    node.set_label(text);
+    node.set_value(text);
+    node.set_live(live);
+}
+
+// Whether the last input in the window came from the keyboard, with the
+// keys on one of its buttons or a screen reader reading it.
+fn on_the_way(window: WindowHandle<Workspace>, cx: &mut App) -> bool {
+    window
+        .update(cx, |this, window, _| {
+            window.last_input_was_keyboard() && (window.is_a11y_active() || this.on_control(window))
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -1899,8 +1929,8 @@ mod tests {
 
     use super::{
         Act, LEAD, News, Note, Place, SHOW_FOR, Saving, Showing, Swipe, fade, follow, keys_moved,
-        merges, pushed_out, recede, save_news, speaks, split, stack, stack_height, standing, stays,
-        throws, times_out,
+        merges, pushed_out, recede, save_news, split, stack, stack_height, standing, stays, throws,
+        times_out,
     };
     use crate::ui::controls::Size;
     use crate::ui::headless::Headless;
@@ -1939,8 +1969,9 @@ mod tests {
     }
 
     // The focus-controls key goes to the newest toast's first button
-    // while one is up, so its Copy or Undo is reached before it goes, and
-    // pressed again goes back to where the keys were.
+    // while one is up, so its Copy or Undo is reached before it goes.
+    // Pressed again it goes on to the window's buttons, and then back to
+    // where the keys were.
     #[test]
     fn the_focus_key_lands_on_the_newest_toast() {
         let mut h = Headless::new();
@@ -1952,20 +1983,37 @@ mod tests {
             });
             h.window.draw();
         };
+        let on_toast = |h: &mut Headless| h.read(|this, window, cx| this.keys_on_toast(window, cx));
         press(&mut h);
         assert_eq!(h.focused(), "control:Copy");
+        assert!(on_toast(&mut h));
+        press(&mut h);
+        assert!(h.focused().starts_with("control:"), "{}", h.focused());
+        assert!(!on_toast(&mut h), "{}", h.focused());
         press(&mut h);
         assert!(!h.focused().starts_with("control:"), "{}", h.focused());
     }
 
-    // A toast that would go while the keyboard was used last stays as
-    // long again; after a pointer move it goes on time.
+    // A toast that would go while the keys are on the window's buttons
+    // stays as long again. Typing elsewhere or a pointer move last, it
+    // goes on time.
     #[test]
-    fn typing_last_gives_a_toast_as_long_again() {
-        for typed in [true, false] {
+    fn a_toast_waits_for_the_keys_on_the_way_to_it() {
+        // (keys on a button, the keyboard used last, stays longer)
+        for (on_button, typed, longer) in [
+            (true, true, true),
+            (false, true, false),
+            (true, false, false),
+        ] {
             let mut h = Headless::new();
             h.bring_front();
             h.window.update(|_, _, cx| cx.set_reduce_motion(true));
+            if on_button {
+                h.window.update(|this, window, cx| {
+                    this.focus_controls(&crate::actions::FocusControls, window, cx)
+                });
+                assert!(h.focused().starts_with("control:"), "{}", h.focused());
+            }
             h.steps("toast=Font_size_14");
             if typed {
                 h.press("f20");
@@ -1976,22 +2024,18 @@ mod tests {
             let going =
                 |h: &mut Headless| h.read(|this, _, _| this.toasts.list.iter().all(|t| t.leaving));
             h.wait(SHOW_FOR + Duration::from_millis(100));
-            assert_eq!(going(&mut h), !typed, "typed {typed}");
+            let case = format!("on a button {on_button}, typed {typed}");
+            assert_eq!(going(&mut h), !longer, "{case}");
             h.wait(SHOW_FOR);
             assert!(going(&mut h) || h.read(|this, _, _| this.toasts.list.is_empty()));
         }
     }
 
-    // A tab's news is said in the window only while you are in it, and
-    // not where a notification already says it.
+    // A tab's news that no notification said is said in the window while
+    // you are in it, once for the same news within notify's gap, and again
+    // once you have looked at the tab.
     #[test]
     fn a_tabs_news_is_said_once_and_only_in_the_window() {
-        // (focused, active, notifying, snoozed)
-        assert!(speaks(true, true, true, false));
-        assert!(speaks(true, false, false, false));
-        assert!(!speaks(true, false, true, false));
-        assert!(!speaks(false, true, false, false));
-        assert!(!speaks(true, true, false, true));
         let mut h = Headless::new();
         h.bring_front();
         let spec: kennel::state::TabSpec =
@@ -2000,17 +2044,72 @@ mod tests {
             let at = this.kennel.insert(spec, None);
             (this.kennel.tabs[at].id, this.kennel.tabs[at].name())
         });
-        h.window.update(|this, _, cx| {
-            this.speak_news(id, News::Braked, true, cx);
-            assert!(this.toasts.said.is_none());
-            this.speak_news(id, News::Waiting, false, cx);
-            assert!(this.toasts.said.is_none());
-            this.speak_news(id, News::Waiting, true, cx);
-        });
-        let said = h.read(|this, _, _| (this.toasts.said.clone(), this.toasts.spoken));
-        assert_eq!(said, (Some(format!("{name}: Claude is waiting on you")), 1));
+        let said = |h: &mut Headless| {
+            h.read(|this, _, _| {
+                (
+                    this.toasts.said.clone().map(|(text, _)| text),
+                    this.toasts.spoken,
+                )
+            })
+        };
+        let send = |h: &mut Headless, news: News, body: &str| {
+            let body = body.to_string();
+            h.window.update(|this, _, cx| {
+                // No session bus in a test, so no notification goes.
+                assert!(!this.send_news(id, news, body, None, cx));
+            });
+        };
+        send(&mut h, News::Braked, "Braked");
+        assert_eq!(said(&mut h), (None, 0));
+        send(&mut h, News::Waiting, "Claude is waiting on you");
+        let waiting = Some(format!("{name}: Claude is waiting on you"));
+        assert_eq!(said(&mut h), (waiting.clone(), 1));
+        // The same again, flipping back in, is held back.
+        send(&mut h, News::Waiting, "Claude is waiting on you");
+        assert_eq!(said(&mut h).1, 1);
+        // Other news is new.
+        send(&mut h, News::Failed, "Claude stopped on an error");
+        let (text, live) = h.read(|this, _, _| this.toasts.said.clone()).unwrap();
+        assert_eq!(text, format!("{name}: Claude stopped on an error"));
+        assert_eq!(live, gpui_kit::accesskit::Live::Assertive);
+        // Once you have looked at the tab, the same news is said again.
+        send(&mut h, News::Waiting, "Claude is waiting on you");
+        assert_eq!(said(&mut h), (waiting.clone(), 3));
+        h.window.update(|this, _, _| this.toasts.heard.seen(id));
+        send(&mut h, News::Waiting, "Claude is waiting on you");
+        assert_eq!(said(&mut h), (waiting, 4));
         // With nothing else up, the stack still stands, empty, to carry it.
         assert!(h.read(|this, _, _| this.toasts.list.is_empty()));
+        // Out of the window, nothing is said there.
+        h.send_back();
+        send(&mut h, News::Finished, "Claude finished");
+        assert_eq!(said(&mut h).1, 4);
+    }
+
+    // A toast and a tab's news reach a screen reader as live status
+    // lines with a name, which Narrator and Orca need, and a value, which
+    // VoiceOver reads; an error at once.
+    #[test]
+    fn what_is_said_is_a_named_live_status() {
+        use gpui_kit::accesskit::{Live, Node, Role};
+        let status = |live| {
+            let mut node = Node::new(Role::Status);
+            super::live_text(&mut node, "Copied", live);
+            node
+        };
+        for live in [Live::Polite, Live::Assertive] {
+            let node = status(live);
+            assert_eq!(node.label(), Some("Copied"));
+            assert_eq!(node.value(), Some("Copied"));
+            assert_eq!(node.live(), Some(live));
+        }
+        assert_eq!(super::toast_live(Note::Error, false), Live::Assertive);
+        assert_eq!(super::toast_live(Note::Info, false), Live::Polite);
+        assert_eq!(super::toast_live(Note::Error, true), Live::Off);
+        assert_eq!(super::spoken_live(News::Failed), Some(Live::Assertive));
+        assert_eq!(super::spoken_live(News::Waiting), Some(Live::Polite));
+        assert_eq!(super::spoken_live(News::Finished), Some(Live::Polite));
+        assert_eq!(super::spoken_live(News::Braked), None);
     }
 
     // A swipe that springs back leaves the toast's buttons to the keys:

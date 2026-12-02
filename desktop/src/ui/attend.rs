@@ -83,6 +83,7 @@ impl Workspace {
         if let Some(id) = self.kennel.tab().map(|t| t.id) {
             self.attention.seen_tab(id);
             self.shown.seen(id);
+            self.toasts.heard.seen(id);
         }
         // Claude Code or Codex may have been installed while you were away.
         self.welcome.recheck_missing();
