@@ -346,14 +346,20 @@ marked "may improve"; keep it true.
   (`font-app`), terminal in the mono. The window is the chrome's plane;
   the pane is an `Island` on it with a 6 px gutter and 10 px corners.
   Sidebar (284 px): header with the wordmark, the count that leads with
-  what most wants you (it opens the usage popover) and 16 px icons;
+  what most wants you (it opens the usage popover), the inbox only while
+  something in it is new (amber while a tab waits), + and hide sidebar;
   one-line rows (the app's compact setting; it starts with two) 36 px
-  tall with 14 px names, a mark only for working
-  (spinner) and waiting (amber ring, a warm wash on the row), a quiet
-  name for asleep, and at the end the timer and the provider mark (a
-  finished turn you haven't seen takes its place as a pip); folder rows 32 px with the chevron in the status
-  slot; footer with the "Jump to a tab" field and three icons. Pane
-  header: the "folder / tab" trail, the path in mono, the state. Overlays
+  tall with 14 px names and the agent's logo before the name on every
+  row, a mark only for working (spinner) and waiting (amber ring, and an
+  amber "Waiting" pill at the row's end, no wash), the blue done dot in
+  the status slot for a finished turn you haven't seen, a quiet name for
+  asleep, and at the end the timer (from a minute); folder rows 32 px with
+  the chevron in the status slot; at the foot the usage meter (a line per
+  agent: logo, name, "5h 42%  Week 61%"), then the "Jump to a tab" field
+  and two icons. Pane header: the logo, the "folder / tab" trail, the
+  path, the state when it says something, and sleep and more. A sleeping
+  tab's pane shows its last screen dimmed, over a bar with "Asleep", Wake
+  and Close Tab. Overlays
   (the picker, the usage popover, toasts, the asleep card) are layers
   (`LAYER`): the overlay plane, a firm edge and a shadow, over one dim.
   The working tab opens mid-session (its first lines already on screen,
@@ -373,11 +379,12 @@ marked "may improve"; keep it true.
     finishes and turns **waiting**; a soft fake pointer glides to it and
     clicks; you answer (`1`, enter) and it works again; the pointer wakes
     a sleeping tab into its exact session (`claude --resume <id>`), and
-    the tab you left finishes with an unseen pip on its row. Then two
-    toasts stack ("Copied Claude's last answer", "Slept 1 idle tab" with
-    Wake), alt+g brings up the picker over the dimmed window and types
-    "auth", and alt+l opens the usage popover (one line per limit: name,
-    bar, %, reset). Loop.
+    the tab you left finishes with the blue done dot on its row. Then two
+    toasts stack ("Copied Claude's last answer, 12 lines", "Slept 1 idle
+    tab." with Wake It), alt+g brings up the picker over the dimmed window
+    and types "auth", and alt+l opens the usage popover, rising from the
+    meter (a section per account with its plan, one line per limit: name,
+    bar grey until 80%, %, reset; Refresh and Last 7 Days at its foot). Loop.
   - **Hands on**: hovering or focusing a sidebar row stops the script
     (eases out the pointer) and shows that tab; clicking a sleeping tab
     wakes it; `alt+g` on the page opens the picker in the window if the
