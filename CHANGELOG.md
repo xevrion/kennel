@@ -54,6 +54,18 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Changed
 
+- Gruvbox Dark's working spinner is blue, no longer the orange accent that sat
+  25 degrees from its yellow waiting mark. Any theme or accent whose color is that close to
+  waiting does the same.
+- The open tab's row in a light theme is a quieter lift, about a third lighter, as it is in the
+  dark, where it was a heavy grey slab.
+- Words are easier to read in every theme: the names of tabs that are asleep (in the sidebar
+  and the quick switcher), the hints in empty fields like “Jump to a tab”, the open row's
+  second line and the amber, green and accent words on the sidebar all read at 4.5:1 or
+  more.
+- The edge round tabs picked to act on together, and the terminal's cursor, stand out at
+  3:1 or more in every theme. The cursor was faint in Kennel Light, Catppuccin Latte and Ayu
+  Light.
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
   Start menu, Task Manager, Scoop and winget say Kennel. Installing over kennel.app, with
