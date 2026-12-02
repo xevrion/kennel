@@ -2055,7 +2055,7 @@ mod tests {
         let send = |h: &mut Headless, news: News, body: &str| {
             let body = body.to_string();
             h.window.update(|this, _, cx| {
-                // No session bus in a test, so no notification goes.
+                // Headless has notifications off, so none goes, bus or not.
                 assert!(!this.send_news(id, news, body, None, cx));
             });
         };
