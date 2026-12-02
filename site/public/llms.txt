@@ -29,7 +29,8 @@ Every session comes back after a quit, a crash or a reboot, idle tabs sleep and 
 
 ### Tabs sleep and wake into the same session
 
-- Tabs sleep: an idle tab stops its process and frees its memory, then wakes into the same session when you press Enter. A waking tab keeps its last screen in the pane, dimmed, for at most 2.5 seconds, until the agent has drawn, then the live terminal fades in.
+- Tabs sleep: an idle tab stops its process and frees its memory, then wakes into the same session when you press Enter. A sleeping tab shows its last screen, dimmed but readable, with a bar that says “Asleep” and holds Wake and Close Tab. A waking tab keeps that screen in the pane for at most 2.5 seconds, until the agent has drawn, then the live terminal fades in.
+- Before a Claude Code or Codex tab wakes (one tab, several at once, “Continue Them” or the tab Kennel opens on), Kennel checks the running programs, and if another one may have the session open it asks first and names it.
 - Idle tabs can sleep after 15 minutes, 1 hour or 4 hours (off until you pick a time), or all at once (Alt+Shift+Z). Kennel never sleeps the tab you're on, one on screen in a split, or one working, waiting on you or running a command. When the computer runs short of memory, Kennel sleeps idle agent tabs one at a time, idle longest first, never a shell or a tab with unsent text, then one toast offers to wake them; tried on macOS, in testing on Linux and Windows.
 
 ### Find any session
@@ -37,16 +38,18 @@ Every session comes back after a quit, a crash or a reboot, idle tabs sleep and 
 - Lists every Claude Code and Codex session on the computer, from any terminal and any date (Alt+G), and searches inside them: what you said and what the agent answered.
 - Searching inside also finds what your tabs printed (a dev server, a test run, a shell): 3 lines from a tab and 30 in all at most; Enter goes to that tab with its find bar on the match. A finished tab is not searched.
 - Session library (Alt+Shift+G): every session by project or by day, with its first prompt, where it stopped, the files it changed and the commands it ran.
-- Sessions written in the last 10 minutes that no tab has show dimmed under “Elsewhere” in the sidebar. Before opening a session no tab has, Kennel checks the running programs and asks first if another Claude or Codex may have it open (covered by tests, not yet tried on a real screen).
+- Sessions written in the last 10 minutes that no tab has show dimmed under “Elsewhere” in the sidebar. Before opening a session no tab has, Kennel checks the running programs and asks first if another Claude or Codex may have it open (covered by tests, not yet tried on a real screen). “Open When It Quits” in that question opens the session in a tab the moment that program quits.
 - Fork a Claude session into a new tab (Alt+Shift+B), or copy a session's id (Alt+Shift+C) or its transcript's path (Alt+Shift+P), from the picker or the library.
 - “Continue In…” (Alt+Shift+N): hands a session to the other agent (Codex for a Claude session, Claude for a Codex one) or the same agent in a folder that sets another account, with its task already written in at most 1,500 characters for you to read and edit first. Keys, tokens and passwords are masked in that text only: the transcript it names is not, and the new agent can read it. Tested without a screen; a real Codex reading a Claude transcript has not been tried.
 
 ### Which agent needs you
 
-- A status mark on Claude Code and Codex tabs: working, waiting on you or finished, read from what those two CLIs report themselves (no hooks). Other agent tabs get the same marks from the program's bell, the desktop notifications it asks for and whether its output keeps coming, never from the words on screen; a question asked there without a bell shows as finished (tried with a stand-in agent, not yet with each agent preset). Every tab shows awake, asleep, exited or couldn't start.
+- A status mark on Claude Code and Codex tabs: working, waiting on you, finished, or stopped on an error (which waits on you too), read from what those two CLIs report themselves (no hooks). A turn that finished while you weren't looking puts a blue dot on the tab's row until you look. Other agent tabs get the same marks from the program's bell, the desktop notifications it asks for and whether its output keeps coming, never from the words on screen; a question asked there without a bell shows as finished (tried with a stand-in agent, not yet with each agent preset). Every tab shows awake, asleep, exited or couldn't start.
 - A waiting Claude Code tab says what it asks for when the end of its transcript shows the one tool call it waits on (“Run git push --force”, “Edit src/auth.rs”, “Asks: Postgres or SQLite?”), on its row, in the inbox and in the notification; otherwise it says “waiting on you”.
 - A tab that has waited on you for 20 minutes sends one more notification (10, 20 or 30 minutes, or off). Snooze a tab for 30 minutes, an hour or until you open it (Alt+Shift+S); snoozes are saved with the tabs, so a restart keeps them.
 - Desktop notifications and a tray icon for the tabs waiting on you (notifications tested on Linux; on macOS and Windows in testing); Alt+U jumps to the one that has waited longest.
+- Two sounds of Kennel's own, the same on every system: three rising marimba notes when a turn finishes where you weren't looking, two when a tab needs you (on for a new install; in testing: nobody has heard Kennel play them yet).
+- Every tab shows the logo of what it runs before its name (Claude's, Codex's, Gemini's and 26 more agents', a terminal for a shell), in the sidebar, the pane header and the quick switcher, and beside sessions in the picker and the library.
 - `kennel-desktop tabs`, `waiting` and `events`, for scripts, status bars and shell prompts, all with `--json`. They only read, and Kennel answers them only for your own user, on its local socket.
 
 ## Also: what the agents did
@@ -62,10 +65,10 @@ Newer than the above; each line says how far it has been tried.
 
 ## More
 
-- Claude and Codex plan limits in view, and “continue” typed into stopped tabs when a limit resets.
+- Claude and Codex plan limits in view: the usage meter at the sidebar's foot names each agent and account with its figures (“Claude 5h 42% Week 53%”), and its popover (Alt+L) has every account with its plan, a bar per limit, when each resets and where the figures came from. “continue” is typed into stopped tabs when a limit resets.
 - Folders with their own environment (for example two accounts side by side), Git branches and worktrees, 33 themes (22 dark and 11 light, one of them true black), and every key can be changed.
 - Accounts by name (in testing): Settings › Accounts adds a Claude or Codex account by name (“work” uses ~/.claude-work) and opens a tab where you sign in; Kennel never reads the login. A workspace, a folder or a tab can run on an account of its own.
-- Split view, workspaces and races (in testing, built and covered by automated tests, not yet used on a screen): up to four tabs on screen at once; named workspaces of folders and tabs whose agents keep running while you are in another; and one task raced across two to four agents, each in its own Git worktree, compared and one kept.
+- Split view, workspaces and races (in testing, built and covered by automated tests, not yet used on a screen): up to four tabs on screen at once, a tab dragged from the sidebar onto the panes opening beside one or in its place; named workspaces of folders and tabs whose agents keep running while you are in another; and one task raced across two to four agents, each in its own Git worktree, compared and one kept.
 - The mini window (Alt+Shift+M, in testing): a small window above other apps with the tabs waiting on you and what they ask. Peek (hold Alt+Shift, press V; in testing): the tab you were on before, live in a card over yours.
 - Saved prompts (Alt+Shift+T, in testing) typed into a tab and left for your Enter; a watch (Alt+Shift+O) that notifies you once a tab prints some text; and, in testing, a dev server's port on its tab's second line and what a Claude or Codex tab left uncommitted (“+120 −30, 4 files” on the second line).
 - Tab rows are two lines by default: status, logo, name and how long it waited or worked, then a second line with the branch or folder, account, memory, 5-hour share, a dev server's port and the uncommitted change count. A setting makes them one line.
