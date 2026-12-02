@@ -15,7 +15,7 @@ use super::controls::{
 use super::marks::{self, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, join, palette_empty, palette_footer, palette_list,
-    search_row, switcher_width,
+    search_row,
 };
 use super::sidebar::Row;
 use super::style::px;
@@ -376,7 +376,7 @@ impl Workspace {
         let Some(Overlay::Switcher(switcher)) = self.listed_overlay() else {
             return Vec::new();
         };
-        let row_width = switcher_width(window) - px(2. * (LIST_PAD + INSET_X));
+        let row_width = self.switcher_width(window) - px(2. * (LIST_PAD + INSET_X));
         let path_width = row_width * PATH_SHARE;
         let path_chars = (path_width / px(UI_AVG)).floor().max(6.) as usize;
         let query = switcher.query.read(cx).value().to_lowercase();

@@ -19,9 +19,9 @@ use super::settings::Section;
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_LIST_ROW, ICON, ICON_EMPTY, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S12, S16, S24,
-    S32, Type, TypeExt, W_EMPTY_LINE,
+    S32, Type, TypeExt, W_EMPTY_LINE, text_width,
 };
-use super::theme::{self, Elevation, MONO_AVG, Tokens};
+use super::theme::{self, Elevation, Tokens, UI_AVG, UI_LABEL};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
 use crate::app::{Slept, Status, Tab, folder_gone_text};
@@ -52,6 +52,13 @@ const COUNT_FROM: usize = 6;
 const LAST_LINES: usize = 8;
 // The age column on a recent session's row.
 const AGE: f32 = 40.;
+// About how wide a character of the sans is at Small's 13 px, a step over
+// the 12 px label's average.
+const SMALL_AVG: f32 = UI_LABEL * 13. / 12.;
+// The share of a recent session's row its folder may take before it is cut:
+// a folder is short and says where, so it shows whole and the title gives
+// way, down to the rest of the row.
+const PATH_SHARE: f32 = 0.55;
 
 // The mark's size on the welcome.
 const MARK_SIZE: f32 = 40.;
@@ -70,6 +77,9 @@ pub struct Welcome {
     // "Open Session…" was on screen, so it stays (offers_open).
     open_shown: bool,
     selected: Option<usize>,
+    // The arrow keys moved in the recent sessions, so the one they are on
+    // is highlighted. Until then nothing in the list looks chosen.
+    keyed: bool,
     // A frame went by before the recent sessions were known, so they fade
     // in when they come.
     waited: bool,
@@ -93,6 +103,40 @@ fn card_button(
 }
 
 impl Welcome {
+    // The recent list holds `count` sessions now. The newest is chosen as
+    // soon as the list is there, so enter picks it up at once, and a check
+    // that found an agent gone shortens the list under the choice.
+    fn recent_listed(&mut self, count: usize) {
+        if count > 0 && self.selected.is_none() {
+            self.selected = Some(0);
+        }
+        if let Some(i) = self.selected
+            && i >= count
+        {
+            self.selected = count.checked_sub(1);
+        }
+    }
+
+    // An arrow pressed in a list of `count` recent sessions.
+    fn recent_step(&mut self, step: isize, count: usize) {
+        self.selected = Some(next_recent(self.selected, self.keyed, step, count));
+        self.keyed = true;
+    }
+
+    // A recent session was opened, so the next welcome starts afresh.
+    fn recent_opened(&mut self) {
+        self.selected = None;
+        self.keyed = false;
+    }
+
+    // How row `i` of the recent list draws: highlighted only once the arrow
+    // keys are in the list, and, before that, whether it is the one enter
+    // reopens, which a screen reader is told since nothing shows it.
+    fn recent_row(&self, i: usize) -> (bool, bool) {
+        let chosen = self.selected == Some(i);
+        (chosen && self.keyed, chosen && !self.keyed)
+    }
+
     // Looks for the agents again the next time the welcome draws. A check
     // that is already out runs once more after it, so its answer, from
     // before, is never the last word.
@@ -514,20 +558,9 @@ impl Workspace {
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         self.prepare_welcome(window, cx);
-        // The newest session is chosen as soon as the list is there, so
-        // enter picks it up at once.
         let count = self.recent().len();
         let listed = count > 0;
-        if listed && self.welcome.selected.is_none() {
-            self.welcome.selected = Some(0);
-        }
-        // A check that found an agent gone shortens the list under the
-        // choice.
-        if let Some(i) = self.welcome.selected
-            && i >= count
-        {
-            self.welcome.selected = count.checked_sub(1);
-        }
+        self.welcome.recent_listed(count);
         let column = if listed { WELCOME_WIDE } else { WELCOME };
         let width = px(column).min(self.pane_width(mode, window) - px(2. * S24));
         let scanned = self.sessions.as_deref().map(<[Session]>::len);
@@ -775,14 +808,21 @@ impl Workspace {
         }
         let now = SystemTime::now();
         // Title and path share what the card's padding, the row's, the
-        // mark, the gaps and the age leave.
+        // mark, the gaps and the age leave. The path is a place, so it is
+        // in the interface's sans, as in the picker. It takes what its
+        // title leaves and at least PATH_SHARE of the row, and is cut in
+        // the middle only past that; the title gives way at its end.
         let text = width - px(2. * S6 + 2. * S12 + ICON + 3. * S8 + AGE);
-        let path_chars = ((text * 0.45) / px(MONO_AVG)).floor().max(6.) as usize;
         let reopen = keys::first("wake-tab");
+        // The highlight shows once the arrow keys are in the list; before
+        // that enter still reopens the newest (welcome_keys), and its row
+        // tells a screen reader so.
         let rows = list.into_iter().enumerate().map(|(i, session)| {
-            let selected = self.welcome.selected == Some(i);
+            let (selected, reopens) = self.welcome.recent_row(i);
             let path = tilde(&session.cwd, &self.kennel.home);
             let label = self.kennel.label(session).to_string();
+            let room = (text - px(text_width(&label, UI_AVG))).max(text * PATH_SHARE);
+            let path_chars = (room / px(SMALL_AVG)).floor().max(6.) as usize;
             let row = row(("recent", i), selected, H_LIST_ROW, t)
                 .w_full()
                 .px(px(S12))
@@ -800,7 +840,7 @@ impl Workspace {
                 .child(
                     div()
                         .flex_none()
-                        .typ(Type::Mono)
+                        .typ(Type::Small)
                         .text_color(t.text_muted)
                         .child(middle(&path, path_chars)),
                 )
@@ -813,7 +853,10 @@ impl Workspace {
                         .text_color(t.text_muted)
                         .child(age(session.modified, now)),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| this.open_recent(i, window, cx)));
+                .on_click(cx.listener(move |this, _, window, cx| this.open_recent(i, window, cx)))
+                .when_some(reopen.as_ref().filter(|_| reopens), |row, key| {
+                    row.aria_description(format!("{key} reopens it"))
+                });
             match &reopen {
                 Some(key) => row.tooltip(tooltip_keyed(label, key.clone())),
                 None => row.tooltip(tooltip(label, None)),
@@ -895,7 +938,7 @@ impl Workspace {
         let Some(session) = self.recent().get(index).map(|s| (*s).clone()) else {
             return;
         };
-        self.welcome.selected = None;
+        self.welcome.recent_opened();
         self.open_looked(session, None, window, cx);
     }
 
@@ -916,12 +959,7 @@ impl Workspace {
             if count == 0 || e.keystroke.modifiers.modified() {
                 return;
             }
-            let next = match this.welcome.selected {
-                None if step > 0 => 0,
-                None => count - 1,
-                Some(i) => (i as isize + step).rem_euclid(count as isize) as usize,
-            };
-            this.welcome.selected = Some(next);
+            this.welcome.recent_step(step, count);
             cx.stop_propagation();
             cx.notify();
         }))
@@ -930,6 +968,18 @@ impl Workspace {
                 this.open_recent(i, window, cx);
             }
         }))
+    }
+}
+
+// Where an arrow press takes the welcome's highlight among `count` recent
+// sessions. The first one lands on the newest, down, or on the oldest, up,
+// whatever enter would have reopened before it; after that it steps, round
+// at the ends.
+fn next_recent(selected: Option<usize>, keyed: bool, step: isize, count: usize) -> usize {
+    match (selected, keyed) {
+        (_, false) if step > 0 => 0,
+        (None, _) | (_, false) => count - 1,
+        (Some(i), true) => (i as isize + step).rem_euclid(count as isize) as usize,
     }
 }
 
@@ -1250,7 +1300,7 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 mod tests {
     use super::{
         Below, Shows, Welcome, below, counts, folder_gone, found, found_line, found_opacity,
-        offers_open, shows, state_words,
+        next_recent, offers_open, shows, state_words,
     };
     use crate::app::{Slept, Status};
     use std::time::Duration;
@@ -1457,6 +1507,49 @@ mod tests {
             Some("Kennel found 1 Claude session on this computer")
         );
         assert_eq!(found_line(0, 0), None);
+    }
+
+    // Nothing in the welcome's list looks chosen until an arrow moves into
+    // it: the first press down lands on the newest, the one enter reopens
+    // before any key, and up on the oldest; then they step round.
+    #[test]
+    fn the_first_arrow_lands_on_the_newest_recent_session() {
+        assert_eq!(next_recent(Some(0), false, 1, 5), 0);
+        assert_eq!(next_recent(Some(0), false, -1, 5), 4);
+        assert_eq!(next_recent(None, false, 1, 5), 0);
+        assert_eq!(next_recent(Some(0), true, 1, 5), 1);
+        assert_eq!(next_recent(Some(4), true, 1, 5), 0);
+        assert_eq!(next_recent(Some(0), true, -1, 5), 4);
+        assert_eq!(next_recent(None, true, -1, 5), 4);
+    }
+
+    // Before any arrow, no row is lit but the newest is the one enter
+    // reopens and says so; opening a session starts the next welcome
+    // afresh; a shorter list keeps the choice on it.
+    #[test]
+    fn enter_reopens_the_newest_until_an_arrow_and_opening_starts_afresh() {
+        let mut welcome = Welcome::default();
+        welcome.recent_listed(3);
+        assert_eq!(welcome.selected, Some(0));
+        assert_eq!(welcome.recent_row(0), (false, true));
+        assert_eq!(welcome.recent_row(1), (false, false));
+        welcome.recent_step(1, 3);
+        welcome.recent_step(1, 3);
+        assert_eq!(welcome.recent_row(1), (true, false));
+        assert_eq!(welcome.recent_row(0), (false, false));
+        // An agent gone takes two rows away: the choice moves onto what is
+        // left and stays lit.
+        welcome.recent_listed(1);
+        assert_eq!(welcome.selected, Some(0));
+        assert_eq!(welcome.recent_row(0), (true, false));
+        welcome.recent_opened();
+        assert_eq!((welcome.selected, welcome.keyed), (None, false));
+        welcome.recent_listed(2);
+        assert_eq!(welcome.recent_row(0), (false, true));
+        // No sessions left: nothing to reopen.
+        welcome.recent_listed(0);
+        assert_eq!(welcome.selected, None);
+        assert_eq!(welcome.recent_row(0), (false, false));
     }
 
     #[test]

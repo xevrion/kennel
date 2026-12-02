@@ -56,6 +56,8 @@ const H_PROGRAM: f32 = 40.;
 // height of the row that opens it.
 const MORE_ROWS: usize = 6;
 const H_MORE: f32 = 32.;
+// The spring the wake note grows and folds on (Fx::knob).
+const WAKE_NOTE: &str = "wake-note";
 
 pub struct NewTab {
     pub input: Entity<InputState>,
@@ -126,6 +128,11 @@ pub struct NewTab {
     // none runs where the tab's folder, workspace or kennel's default
     // sends it (TabSpec::chosen_account).
     pub account: Option<(Provider, PathBuf)>,
+    // The wake note's words while it shows or folds away, and whether the
+    // dialog has been drawn, so the note is just there in the first frame
+    // and only grows or folds when the program changes (wake_note).
+    note: Option<String>,
+    drawn: bool,
 }
 
 // A project set as the dialog lists it.
@@ -295,6 +302,8 @@ impl NewTab {
             race: None,
             options: false,
             account: None,
+            note: None,
+            drawn: false,
         }
     }
 
@@ -1473,6 +1482,14 @@ impl Workspace {
         if dialog.race.is_some() {
             dialog.options = true;
         }
+        // The wake note for the program picked: its words are kept while it
+        // folds away, so it closes on what it said.
+        let words = wake_words(&dialog.program, &dialog.offered(&self.kennel.agents));
+        if words.is_some() {
+            dialog.note = words.clone();
+        }
+        let note = (self.fx).knob(WAKE_NOTE, words.is_some(), calm || !dialog.drawn);
+        dialog.drawn = true;
         let knob = self.fx.knob("worktree", dialog.worktree, calm);
         let race_knob = self.fx.knob("race", dialog.race.is_some(), calm);
         let side_knob = (self.fx).knob(
@@ -1530,7 +1547,6 @@ impl Workspace {
             })))
             .children(error.map(|message| field_error(message.to_string(), &t)))
             .children(self.place_line(dialog, &t, window, cx));
-        let program = dialog.program.clone();
         let offered = dialog.offered(&self.kennel.agents);
         let more = dialog
             .more
@@ -1557,7 +1573,7 @@ impl Workspace {
                         )
                     })),
             )
-            .child(wake_note(&program, &offered, &t))
+            .children(wake_note(dialog.note.as_deref(), note, &t))
             .children(self.account_note(dialog, &home, &t, window, cx));
         let targets = super::hand_off::targets_section(dialog, &t, cx);
         let task = super::task::section(dialog, &t, window, cx);
@@ -1752,15 +1768,30 @@ impl Workspace {
 // Under the run choice, words only where waking the chosen program's tab
 // does something other than claude's and codex's: they and the agents that
 // take an id from kennel wake into their exact session, which every tab is
-// expected to, so that goes without saying. The line stays, empty, so
-// picking another program doesn't move what is under it.
-fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
-    let text = wake_words(program, agents).unwrap_or_else(|| "\u{a0}".into());
-    div()
-        .mt(px(S8))
+// expected to, so that goes without saying. With nothing to say the line
+// takes no room, and picking a program that has something to say grows it
+// on the switches' spring, `shown` 0 to 1, as the dialog's height follows
+// (and folds it away on the same spring).
+fn wake_note(words: Option<&str>, shown: f32, t: &Tokens) -> Option<Div> {
+    if shown <= 0. {
+        return None;
+    }
+    let line = div()
+        .pt(px(S8))
         .typ(Type::Prose)
         .text_color(t.text_muted)
-        .child(text)
+        .child(words.unwrap_or_default().to_string());
+    // Settled open it sizes to its words, which may wrap; on the way it is
+    // cut to a share of its one line's height and fades with it.
+    let (_, height, _) = Type::Prose.metrics();
+    Some(match shown >= 1. {
+        true => line,
+        false => div()
+            .h(px((S8 + height) * shown))
+            .overflow_hidden()
+            .opacity(shown)
+            .child(line),
+    })
 }
 
 fn wake_words(program: &Program, agents: &[Agent]) -> Option<String> {

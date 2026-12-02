@@ -22,7 +22,7 @@ use super::style::{
     W_LIMIT_FIGURE, W_LIMIT_NAME, W_LIMIT_RESET, W_USAGE,
 };
 use super::theme::{self, Tokens};
-use super::workspace::{Overlay, Workspace};
+use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{OVERLAY, ShowUsage};
 use crate::app::Tab;
 use crate::doorbell;
@@ -82,8 +82,9 @@ pub struct UsageState {
     failed: HashSet<PathBuf>,
     // The meter's lines, worked out once a frame (Workspace::plan_meter).
     meter: Vec<MeterSlot>,
-    // Whether the meter at the sidebar's foot opened the popover, which
-    // then opens above it; else it hangs under the header.
+    // Whether the popover rises from the meter at the sidebar's foot: the
+    // meter opened it, or it was on screen when the key or the awake count
+    // did. Else it hangs under the header.
     from_meter: bool,
     // "4 more tabs" was clicked, until the popover opens again.
     all_tabs: bool,
@@ -306,10 +307,13 @@ impl Workspace {
         self.open_usage_at(false, window, cx);
     }
 
-    // `meter`: the meter at the sidebar's foot opened it, so it rises from
-    // there instead of hanging from the header.
+    // `meter`: the meter at the sidebar's foot opened it. Whatever opened
+    // it, it rises from the meter while the docked sidebar shows one, so it
+    // stands on what it describes instead of hanging from the header half a
+    // window away.
     fn open_usage_at(&mut self, meter: bool, window: &mut Window, cx: &mut Context<Workspace>) {
-        self.usage.from_meter = meter;
+        let docked = self.sidebar_mode(window) == SidebarMode::Docked;
+        self.usage.from_meter = meter || (docked && self.meter_height() > 0.);
         self.usage.all_tabs = false;
         self.open_overlay(Overlay::Usage, window, cx);
         self.read_usage(cx);
@@ -585,16 +589,20 @@ impl Workspace {
             blocks.push(section);
         }
         let popover = popover_surface(t).w(px(W_USAGE)).children(blocks);
+        // A dialog to a screen reader, named for what it shows; each limit
+        // line is a meter with its figure (limit_row).
         let popover = popover
             .id("usage")
+            .role(Role::Dialog)
+            .aria_label("Plan Usage")
             .key_context(OVERLAY)
             .track_focus(&self.overlay_focus)
             .tab_group()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        // Opened from the meter, it rises from just above it, its left
-        // edge on the meter's. Else top left, just under the header,
-        // whether the awake count or the key opened it.
+        // With the meter on screen it rises from just above it, its left
+        // edge on the meter's (open_usage_at). Else top left, just under
+        // the header.
         let at = if self.usage.from_meter && self.meter_height() > 0. {
             let top = window.viewport_size().height - px(FOOTER + self.meter_height());
             anchored()
@@ -1397,8 +1405,16 @@ fn limit_row(
         (false, None) => (String::new(), "no reset time yet".to_string()),
     };
     let tip = format!("{}: {}% used, {when}", long_name(&limit.name), used.round());
+    // Read as a meter named for its window, its figure and when it resets
+    // as its value: "5-hour window", then "42% used" and when it resets.
     let row = div()
         .id(("usage-limit", index))
+        .role(Role::Meter)
+        .aria_label(long_name(&limit.name))
+        .aria_numeric_value(used.clamp(0., 100.))
+        .aria_min_numeric_value(0.)
+        .aria_max_numeric_value(100.)
+        .aria_value(format!("{}% used, {when}", used.round()))
         .flex()
         .items_center()
         .gap(px(S8))

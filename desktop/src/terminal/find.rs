@@ -29,14 +29,15 @@ use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
 
-// The query field's width, its two toggles in it, and the counter's:
-// "Regex too complex", the longest it says, in the caption. With nothing
-// typed the field also takes the counter's room (find_widths). It gives up
-// width down to FIELD_MIN in a narrow pane (two side by side in a 1280 px
+// The query field's width with its two toggles in it, and the counter's
+// beside it, S8 after the field included: "Too long to search", the
+// longest it says, in the caption. With nothing typed the field also takes
+// the counter's room (find_widths). Together they give up width down to
+// FIELD_MIN + COUNTER in a narrow pane (two side by side in a 1280 px
 // window), so the bar never runs past the pane's left edge.
 const FIELD: f32 = 264.;
 const FIELD_MIN: f32 = 160.;
-const COUNTER: f32 = 132.;
+const COUNTER: f32 = 136.;
 
 // The shake when enter finds nothing, in seconds: how long it lasts, how
 // fast it dies down and one full swing, and how far it swings at most.
@@ -409,6 +410,7 @@ impl TerminalView {
             counter_text(typed, find.bad, find.mode, find.current, find.matches.len());
         let count_color = if danger { t.danger_text } else { t.text_muted };
         let (field, counter) = find_widths(typed);
+        let gap = if typed { S8 } else { 0. };
         let mode = self.find_mode;
         let toggle = |id: &'static str, glyph, label: &'static str, key: &'static str, on| {
             field_toggle(id, glyph, label, on, &t)
@@ -473,44 +475,57 @@ impl TerminalView {
             .h(px(H_INPUT + 2. * S4))
             .p(px(S4))
             .child(
-                // A field like every other, with its edge and, focused, its
-                // one-pixel ring, which clears the bar's own edge 4 px away.
-                input_frame(&t, focused)
-                    .relative()
-                    .left(px(shake.unwrap_or(0.)))
-                    .w(px(field))
-                    .min_w(px(FIELD_MIN))
+                // The field and its count in one row of fixed width. The
+                // count sits S8 after the field, read from the left, so
+                // whatever it says the field's end and its toggles stay put.
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w(px(FIELD + COUNTER))
+                    .min_w(px(FIELD_MIN + COUNTER))
                     .flex_shrink(1.)
-                    .h(px(H_INPUT))
-                    .pl(px(S10))
-                    .pr(px(S2))
-                    .child(icon(IconName::Search.path(), ICON_SM, t.text_muted))
-                    .child(div().flex_1().min_w_0().child(bare_input(
-                        &find.input,
-                        "Find",
-                        Type::Body,
-                        Type::Body.metrics().1,
-                    )))
+                    .child(
+                        // A field like every other, with its edge and,
+                        // focused, its one-pixel ring, which clears the
+                        // bar's own edge 4 px away.
+                        input_frame(&t, focused)
+                            .relative()
+                            .left(px(shake.unwrap_or(0.)))
+                            .w(px(field))
+                            .flex_shrink(1.)
+                            .min_w(px(FIELD_MIN))
+                            .h(px(H_INPUT))
+                            .pl(px(S10))
+                            .pr(px(S2))
+                            .child(icon(IconName::Search.path(), ICON_SM, t.text_muted))
+                            .child(div().flex_1().min_w_0().child(bare_input(
+                                &find.input,
+                                "Find",
+                                Type::Body,
+                                Type::Body.metrics().1,
+                            )))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .gap(px(S2))
+                                    .child(case)
+                                    .child(regex),
+                            ),
+                    )
+                    // Set against the step buttons, which it counts for.
                     .child(
                         div()
-                            .flex()
                             .flex_none()
-                            .gap(px(S2))
-                            .child(case)
-                            .child(regex),
+                            .w(px(counter))
+                            .pl(px(gap))
+                            .pr(px(COUNTER_PAD))
+                            .whitespace_nowrap()
+                            .typ(Type::Caption)
+                            .text_color(count_color)
+                            .child(count),
                     ),
-            )
-            // Set against the step buttons, which it counts for.
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(counter))
-                    .pr(px(COUNTER_PAD))
-                    .whitespace_nowrap()
-                    .text_right()
-                    .typ(Type::Caption)
-                    .text_color(count_color)
-                    .child(count),
             )
             .child(older)
             .child(newer)
@@ -639,10 +654,11 @@ fn counter_text(
 // The widths of the field and the counter, which always add up to the
 // same, so the bar's left edge stays put. With nothing typed the counter
 // says nothing and the field runs up to the step buttons. Once something
-// is typed the counter keeps room for the longest thing it can say,
-// whatever it says now, so a count that grows with output, or a toggle
-// that makes the query invalid, never moves the field or the toggle under
-// the pointer. Only typing the first character or deleting the last does.
+// is typed the field keeps FIELD and the counter the rest, whatever it
+// says now, so a count that grows with output, or a toggle that makes the
+// query invalid or finds nothing, never moves the field's end or the
+// toggle under the pointer. Only typing the first character or deleting
+// the last does.
 fn find_widths(typed: bool) -> (f32, f32) {
     let counter = if typed { COUNTER } else { COUNTER_PAD };
     (FIELD + COUNTER - counter, counter)
@@ -726,7 +742,7 @@ mod tests {
         FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, bad_label, count, hits, moved_since,
         nearest, pushed, shake_offset, step,
     };
-    use crate::ui::style::{S4, small_width};
+    use crate::ui::style::{S8, small_width};
     use alacritty_terminal::index::Column;
     use kennel::term::{
         BadPattern, Colors, FindMode, Rgb, SCROLLBACK, Screen, find_query_as, search_query,
@@ -889,7 +905,7 @@ mod tests {
     }
 
     #[test]
-    fn the_field_runs_up_to_the_count_only_with_nothing_typed() {
+    fn the_field_keeps_its_width_whatever_the_count_says() {
         use super::{COUNTER, COUNTER_PAD, FIELD, counter_text, find_widths};
         // With nothing typed the counter is empty and the field reaches the
         // step buttons.
@@ -907,16 +923,16 @@ mod tests {
             find_widths(false),
             (FIELD + COUNTER - COUNTER_PAD, COUNTER_PAD)
         );
-        // Typed, the widths are the same whatever the counter says, so
-        // neither output nor a toggle moves the field.
+        // Typed, the widths depend on nothing the counter says, so neither
+        // output nor a toggle moves the field's end or the toggles in it.
         assert_eq!(find_widths(true), (FIELD, COUNTER));
         for typed in [false, true] {
             let (field, counter) = find_widths(typed);
             assert_eq!(field + counter, FIELD + COUNTER);
         }
-        // And everything it can say once something is typed fits that room,
-        // with at least S4 between it and the field.
-        let fits = |text: &str| small_width(text) + COUNTER_PAD + S4 <= COUNTER;
+        // And everything it can say, in every mode, fits that room S8
+        // after the field.
+        let fits = |text: &str| S8 + small_width(text) + COUNTER_PAD <= COUNTER;
         for len in [1, 9, 10, 99, 100, 999, FIND_LIMIT] {
             for i in 0..len {
                 let (text, danger) = counter_text(true, None, mode, Some(i), len);
@@ -930,13 +946,18 @@ mod tests {
             ("No matches".to_string(), true)
         );
         assert!(fits("No matches"));
-        for regex in [false, true] {
-            let mode = FindMode { case: false, regex };
-            for bad in [BadPattern::Invalid, BadPattern::TooComplex] {
-                let (text, danger) = counter_text(true, Some(bad), mode, Some(0), 4);
-                assert_eq!(text, bad_label(bad, mode));
-                assert!(!danger);
-                assert!(fits(&text), "{text}");
+        // "a(" plain finds matches; .* makes it invalid, and Aa can leave
+        // it finding nothing. The field is FIELD wide in each.
+        for case in [false, true] {
+            for regex in [false, true] {
+                let mode = FindMode { case, regex };
+                for bad in [BadPattern::Invalid, BadPattern::TooComplex] {
+                    let (text, danger) = counter_text(true, Some(bad), mode, Some(0), 4);
+                    assert_eq!(text, bad_label(bad, mode));
+                    assert!(!danger);
+                    assert!(fits(&text), "{text}");
+                }
+                assert_eq!(find_widths(true).0, FIELD);
             }
         }
     }

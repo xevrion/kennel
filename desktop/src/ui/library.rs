@@ -33,15 +33,14 @@ use super::fx::SlideKey;
 use super::marks::{self, FOLDER_GONE, SessionTag, Shape};
 use super::menu::MENU_WIDTH;
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, loading_state, modal_width,
-    palette_footer, search_row, sheet_height, word_marks,
+    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, loading_state, palette_footer,
+    search_row, sheet_height, word_marks,
 };
 use super::picker;
 use super::style::px;
 use super::style::{
     BUSY_DELAY, H_BADGE, H_CTRL_SM, H_DAY_BAR, H_HIT_ROW, H_MENU_LINE, H_PALETTE_ROW, ICON,
     ICON_SM, INSET_X, R_BAR, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, S24, Type, W_DAY_BAR,
-    W_SHEET,
 };
 use super::style::{TypeExt, small_width, text_width};
 use super::theme::{self, MONO_AVG, Tokens, UI_AVG};
@@ -63,9 +62,8 @@ use crate::spend::{self, project_of};
 // memory (Shelf). The usage view's token counts (kennel::share::History)
 // are read each time it opens, off the UI thread, and kept nowhere.
 
-// The page's width; its height and where it sits are every sheet's
-// (overlay.rs, sheet_height).
-pub(super) const WIDTH: f32 = W_SHEET;
+// The page's width, height and place are every sheet's, over the panes
+// (overlay.rs, library_width and sheet_height).
 // A session's row, as tall as a palette's, so the 14 px title has air.
 const ROW: f32 = H_PALETTE_ROW;
 const HIT_ROW: f32 = H_HIT_ROW;
@@ -1834,7 +1832,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let viewport = window.viewport_size();
-        let width = modal_width(WIDTH, window);
+        let width = self.library_width(window);
         let height = sheet_height(viewport);
         let detail_width = (width * DETAIL_SHARE).clamp(px(DETAIL_MIN), px(DETAIL_MAX));
         let list_width = width - detail_width - px(1.);
@@ -3106,13 +3104,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
         .h(px(ROW))
         .px(px(INSET_X))
         .pb(px(S6))
-        .child(
-            div()
-                .flex_none()
-                .typ(Type::BodyStrong)
-                .text_color(t.text_primary)
-                .child(title.to_string()),
-        )
+        .child(heading_title(title, t))
         .child(quiet_path(path.map(|p| start(p, chars)), t))
         .child(
             div()
@@ -3122,6 +3114,18 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
                 .text_color(t.text_muted)
                 .child(count),
         )
+}
+
+// A group's name, in the settings' section type (13 px medium, secondary)
+// so it reads as the heading over the 14 px session titles, not one more
+// of them. The row is ROW tall with the name on its foot, S6 up: S16 of air
+// above it.
+fn heading_title(title: &str, t: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .typ(Type::Heading)
+        .text_color(t.text_secondary)
+        .child(title.to_string())
 }
 
 // The path a heading keeps when its name is shared: in the interface's
@@ -3177,13 +3181,7 @@ fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &
         .h(px(ROW))
         .px(px(INSET_X))
         .pb(px(S6))
-        .child(
-            div()
-                .flex_none()
-                .typ(Type::BodyStrong)
-                .text_color(t.text_primary)
-                .child(title.to_string()),
-        )
+        .child(heading_title(title, t))
         .child(quiet_path(path.map(String::from), t))
         .child(bars)
         .child(

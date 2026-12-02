@@ -373,6 +373,25 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - A first launch says how to start once: the welcome no longer has an “All Keys” link (the
   key sheet keeps its key, settings and, on a Mac, the Help menu), and the empty sidebar no
   longer says “No tabs yet”.
+- The session picker, the quick switcher, the inbox and the library sit in the middle of the
+  panes beside a docked sidebar, and no wider than the panes, so every row of the sidebar
+  stays readable while one is open. In a window too narrow for that they keep to its middle.
+- The library's group headings (a project, a day) are in the settings' section type, a step
+  quieter than the sessions under them, so they read as headings.
+- The welcome's recent sessions show their folders in the interface's type, as the picker
+  does, and a folder takes the room its title leaves instead of being cut in the middle while
+  there is space. No row is highlighted until the arrow keys move into the list; `Enter`
+  still reopens the newest, and a screen reader hears so on its row.
+- The new tab dialog keeps no empty line under the run choice: the note on what waking does
+  grows in for a program that has one and folds away for one that doesn't.
+- The find bar's count sits right after the field instead of against the step buttons with a
+  gap before it, and the field and its toggles stay put whatever the count says.
+- The usage popover rises from the meter at the sidebar's foot whenever the meter shows, also
+  when its key or the awake count opens it. Screen readers read it as “Plan Usage”, with each
+  limit as a meter with its figure and when it resets.
+- In a menu with submenus every line keeps room for the chevron, so the keys line up whether
+  or not a chevron follows them. “Save tabs as a set…” joins “Move” in a folder's menu
+  instead of a group of its own.
 
 ### Fixed
 
