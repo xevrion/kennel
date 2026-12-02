@@ -45,7 +45,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Which agents does it work with?",
-        a: "Claude Code and Codex resume by their exact session id. Kennel knows 30 other agent CLIs: Qwen Code, Pi, goose, Grok Build and GitHub Copilot CLI wake into a session id Kennel gives them, and most others continue their folder's latest session, as their docs say (checked against the docs, not run with each CLI). Any CLI you add and plain shells work too.",
+        a: "Claude Code and Codex resume by their exact session id. Of the 30 other agent CLIs Kennel knows, Qwen Code, Pi, goose, Grok Build and GitHub Copilot CLI wake into a session id Kennel gives them, most others continue their folder's latest session, and the rest start a new one, as their docs say. Any CLI you add and plain shells work too.",
     },
     {
         q: "Does Kennel run on Windows and macOS?",

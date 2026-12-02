@@ -15,7 +15,7 @@ const NOTES = [
   },
   {
     title: "Waking the others",
-    text: "Qwen Code, Pi, goose, Grok Build and GitHub Copilot CLI wake into a session id Kennel gives them. Most others continue their folder's latest session. Checked against each CLI's docs, not run with each one.",
+    text: "Qwen Code, Pi, goose, Grok Build and GitHub Copilot CLI wake into a session id Kennel gives them. Most others continue their folder's latest session, and the rest start a new one. Checked against each CLI's docs, not run with each one.",
   },
   { title: "Anything else", text: "A shell, or a CLI Kennel has never heard of." },
 ];

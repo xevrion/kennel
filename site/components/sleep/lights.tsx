@@ -92,7 +92,7 @@ const NOTES = [
     text: "A sleeping tab shows its last screen, dimmed but readable. Waking, it keeps that screen for at most 2.5 seconds, until the agent has drawn.",
   },
   {
-    title: "A look before it wakes",
+    title: "Checked before it wakes",
     text: "If another program may have a Claude or Codex tab's session open, Kennel asks first and names it.",
   },
 ];
