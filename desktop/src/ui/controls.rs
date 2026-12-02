@@ -8,6 +8,7 @@ use gpui_kit::component::{ActiveTheme, IconName};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::fx::{self, Laid, Rect, SlideKey};
@@ -149,11 +150,22 @@ pub fn ring(gap: Option<Hsla>, t: &Tokens) -> Vec<BoxShadow> {
     }
 }
 
-// The same ring drawn inside an element, for a control whose face sits
-// 2 px in from where it takes the pointer (icon_button): the ring fills
-// that margin, so it hugs the face as the ring above hugs a button.
+// The same ring drawn inside an element: for a control whose face sits
+// 2 px in from where it takes the pointer (icon_button), the ring fills
+// that margin, so it hugs the face as the ring above hugs a button, and
+// round a clear face (ringed) it is the face's outline.
 fn ring_inside(t: &Tokens) -> Vec<BoxShadow> {
     vec![spread(t.focus_ring, S2, true)]
+}
+
+// The ring round a face with fill `fill`: ring() hugging it outside when
+// the fill is solid, and ring_inside() when it is clear or see-through,
+// where a shadow spread under it would show through and fill the face.
+fn ring_round(fill: Option<Hsla>, gap: Option<Hsla>, t: &Tokens) -> Vec<BoxShadow> {
+    match fill {
+        Some(fill) if fill.a >= 1. => ring(gap, t),
+        _ => ring_inside(t),
+    }
 }
 
 // Whether the window being built is the one the keys go to. Each window's
@@ -216,14 +228,19 @@ fn control_context(label: &str) -> KeyContext {
 // What a control's key context calls its name.
 pub const CONTROL_NAME: &str = "name";
 
-// keyable with only the ring.
+// keyable with only the ring, for a control with a clear or faint face
+// (a segment, a ghost button, a row): drawn inside its edge. GPUI paints a
+// shadow under the element's own fill, so ring()'s spread would show
+// through a clear face and fill all of it, and the words on it would sink
+// into the ring's color. Inside, the ring lies over the face as an outline
+// and never fills.
 pub fn ringed(
     el: Stateful<Div>,
     role: Role,
     label: impl Into<SharedString>,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let shadow = ring(None, t);
+    let shadow = ring_inside(t);
     keyable(el, role, label, move |s| s.shadow(shadow))
 }
 
@@ -723,7 +740,7 @@ fn button_in(
     // The ring follows the face's own layers, so a raised button keeps its
     // edge with the keys on it.
     let gap = (kind == Kind::Primary || solid).then_some(face.text);
-    let mut with_keys = ring(gap, t);
+    let mut with_keys = ring_round(face.fill, gap, t);
     with_keys.extend(face.shadow.iter().cloned());
     let el = div().id(id);
     let el = if enabled {
@@ -996,19 +1013,6 @@ pub fn lift<E: Styled>(el: E, t: &Tokens) -> E {
     el.bg(t.selected).shadow(t.shadow(Elevation::Inset))
 }
 
-// The row the keys are on in the workspaces and account lists: the accent,
-// solid, with its text in accent_fg, as a desktop's own lists mark the line
-// enter takes. What a lit row draws in a color of its own (a mark, a path, a
-// tag) takes on_lit's color in its place.
-pub fn lit<E: Styled>(el: E, t: &Tokens) -> E {
-    el.bg(t.accent).text_color(t.accent_fg)
-}
-
-// The color for text or a mark in tone `rest`, on a row that may be lit.
-pub fn on_lit(lit: bool, rest: Hsla, t: &Tokens) -> Hsla {
-    if lit { t.accent_fg } else { rest }
-}
-
 // A small quiet word after a name, "Current" or a folder's name: the label
 // type in the secondary tone on the faint fill, or accent_fg on a faint
 // wash of itself once the row is lit.
@@ -1168,29 +1172,6 @@ fn icon_button_in(
 ) -> Stateful<Div> {
     let glyph = icon_face(size).1;
     icon_button_glyph(id, path, label, size, glyph, rest, t)
-}
-
-// An icon button on a palette's lit row (controls::lit): its icon in
-// accent_fg, at rest and under the pointer, on a faint wash of accent_fg,
-// as quiet_tag's, since the neutral fill and text_primary would sink into
-// the accent.
-pub fn icon_button_on_lit(
-    id: impl Into<ElementId>,
-    path: impl Into<SharedString>,
-    label: &str,
-    t: &Tokens,
-) -> Stateful<Div> {
-    let (face, glyph) = icon_face(Size::Sm);
-    let ink = t.accent_fg;
-    icon_button_face(
-        id,
-        path,
-        label,
-        face,
-        glyph,
-        (ink, ink.opacity(0.18), ink),
-        t,
-    )
 }
 
 fn icon_button_glyph(
@@ -1669,6 +1650,10 @@ pub struct Slide {
     pub chosen: Option<usize>,
     pub at: Option<Rect>,
     pub laid: Laid,
+    // A focus handle for each segment (Fx::stops), and the segment that
+    // has the keys while its ring shows.
+    pub stops: Vec<FocusHandle>,
+    pub ring: Option<usize>,
     pub me: EntityId,
 }
 
@@ -1718,14 +1703,38 @@ fn slid_in(
     t: &Tokens,
 ) -> Div {
     let lifted = knob(pill, t);
-    // Before the first layout there is nowhere to glide from, so the
-    // chosen segment is lifted where it stands, as the thumb would draw it.
+    let items: Vec<Stateful<Div>> = items.into_iter().collect();
+    let stops = Rc::new(slide.stops.clone());
+    // One tab stop for the whole control, on the chosen segment (the first
+    // while none is), as a radio group has: the arrows move between the
+    // segments and space or enter picks one, as on the system's own.
+    let count = items.len();
+    let stop = slide.chosen.filter(|&c| c < count).unwrap_or(0);
     let items = items.into_iter().enumerate().map(|(i, item)| {
-        if slide.at.is_none() && slide.chosen == Some(i) {
+        // Before the first layout there is nowhere to glide from, so the
+        // chosen segment is lifted where it stands, as the thumb would
+        // draw it.
+        let item = if slide.at.is_none() && slide.chosen == Some(i) {
             lifted(item)
         } else {
             item
-        }
+        };
+        let Some(handle) = stops.get(i) else {
+            return item;
+        };
+        let stops = stops.clone();
+        // The ring goes round the segment, over the track, rather than
+        // inside it (ringed), where it would lie on the chosen one's knob.
+        item.track_focus(&handle.clone().tab_stop(i == stop))
+            .focus_visible(|s| s)
+            .relative()
+            .when(slide.ring == Some(i), |el| el.child(focus_ring(R_SM, t)))
+            .on_key_down(move |event, window, cx| {
+                if let Some(to) = segment_step(&event.keystroke, i, stops.len()) {
+                    window.focus(&stops[to], cx);
+                    cx.stop_propagation();
+                }
+            })
     });
     let thumb = slide.at.map(|at| {
         knob(pill, t)(
@@ -1762,6 +1771,23 @@ fn slid_in(
                 window.on_next_frame(move |_, cx| cx.notify(me));
             }
         })
+}
+
+// The segment the arrows take the keys to from segment `at` of `count`:
+// left and right step along them, stopping at the ends, and home and end
+// go to the first and the last.
+fn segment_step(key: &Keystroke, at: usize, count: usize) -> Option<usize> {
+    if key.modifiers.modified() || count == 0 {
+        return None;
+    }
+    let to = match key.key.as_str() {
+        "left" => at.saturating_sub(1),
+        "right" => (at + 1).min(count - 1),
+        "home" => 0,
+        "end" => count - 1,
+        _ => return None,
+    };
+    Some(to)
 }
 
 // The chosen segment's knob, lifted out of the track: the knob plane with
@@ -1901,7 +1927,7 @@ pub fn switch(
 ) -> Stateful<Div> {
     let knob = knob.clamp(0., 1.);
     // The track's color goes with the knob, not the moment you click: the
-    // accent fades in over the off track as the knob travels, and the off
+    // on color fades in over the off track as the knob travels, and the off
     // track's edge fades out. Under calm the knob is already at its end.
     let off_edge = BoxShadow {
         color: t.switch_off_edge.opacity(t.switch_off_edge.a * (1. - knob)),
@@ -1912,13 +1938,26 @@ pub fn switch(
         inset: true,
     };
     let travel = SWITCH_W - 2. * S2 - SWITCH_KNOB;
-    let (track_hover, off_hover) = (t.accent_hover, t.switch_off_hover);
+    // The on color is laid over the off track as the knob's share, in the
+    // track's own fill rather than a layer on it, so the keys' ring, drawn
+    // inside the track's edge, lies over the fill and under nothing.
+    let (on_track, on_hover) = switch_on(t);
+    let toward = |off: Hsla, on: Hsla| super::color::layered(on.opacity(on.a * knob), off);
+    let (rest, hover) = (
+        toward(t.switch_off, on_track),
+        toward(t.switch_off_hover, on_hover),
+    );
     let el = div().id(id);
     let el = if enabled {
-        // Mostly on, the track is the accent, so the ring keeps a line
-        // apart from it.
-        let mut shadow = ring((knob > 0.5).then_some(t.accent_fg), t);
-        shadow.push(off_edge.clone());
+        // The ring is the track's outline, 2 px inside its edge, where the
+        // knob never goes: drawn outside, it would show through the off
+        // track's faint fill and fill all of it. Mostly on in the accent,
+        // a line in the knob's color inside the ring keeps the two apart.
+        let mut shadow = vec![off_edge.clone()];
+        if knob > 0.5 && !accent_waits(t) {
+            shadow.push(spread(t.switch_knob, S2 + 1., true));
+        }
+        shadow.extend(ring_inside(t));
         let toggled = if on { Toggled::True } else { Toggled::False };
         keyable(el, Role::Switch, label.to_string(), move |s| {
             s.shadow(shadow)
@@ -1934,26 +1973,11 @@ pub fn switch(
         .w(px(SWITCH_W))
         .h(px(SWITCH_H))
         .px(px(S2))
-        .relative()
         .rounded_full()
-        .bg(t.switch_off)
+        .bg(rest)
         .shadow(vec![off_edge])
-        .when(enabled, |el| el.hover(move |s| s.bg(off_hover)))
+        .when(enabled, |el| el.hover(move |s| s.bg(hover)))
         .when(!enabled, |el| el.opacity(DISABLED))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .w(px(SWITCH_W))
-                .h(px(SWITCH_H))
-                .rounded_full()
-                .bg(t.accent)
-                .opacity(knob)
-                .when(enabled, |el| {
-                    el.group_hover(SWITCH, move |s| s.bg(track_hover))
-                }),
-        )
         .child(
             div()
                 .id("knob")
@@ -1963,6 +1987,50 @@ pub fn switch(
                 .bg(t.switch_knob)
                 .shadow(t.shadow(Elevation::Raised)),
         )
+}
+
+// An on switch's track and its shade under the pointer: the accent, as
+// the systems' own switches are, except where the accent is the waiting
+// color (kennel's porchlight, where the marker turns to the text color):
+// there a row of on switches would read as a row of things waiting on
+// you, so the track is the text color, part way, with the white knob
+// still standing out on it.
+fn switch_on(t: &Tokens) -> (Hsla, Hsla) {
+    if !accent_waits(t) {
+        return (t.accent, t.accent_hover);
+    }
+    let share = if t.dark { 0.6 } else { 0.7 };
+    (
+        t.text_primary.opacity(share),
+        t.text_primary.opacity(share + 0.1),
+    )
+}
+
+// A ticked box's fill and its shade under the pointer. Unlike a switch's
+// track there is no white knob to stand out on it, so the text color goes
+// in full, and the tick cut out of it reads in every theme.
+fn check_fill(t: &Tokens) -> (Hsla, Hsla) {
+    if accent_waits(t) {
+        (t.text_primary, t.text_primary.opacity(0.85))
+    } else {
+        (t.accent, t.accent_hover)
+    }
+}
+
+// The tick on a ticked checkbox: accent_fg on the accent, and the plane's
+// own color on the text color, so it reads as a cut-out.
+fn check_ink(t: &Tokens) -> Hsla {
+    if accent_waits(t) {
+        t.bg_elevated
+    } else {
+        t.accent_fg
+    }
+}
+
+// Whether the theme's accent is the waiting color's hue: theme.rs then
+// gives the marker the text color in its place.
+fn accent_waits(t: &Tokens) -> bool {
+    t.marker != t.accent
 }
 
 // A tab, folder or pane being moved shows a closed hand, wherever it is.
@@ -1979,12 +2047,14 @@ pub fn grabbing(window: &mut Window, cx: &mut App) {
 // lights under the pointer anywhere on the row.
 pub const CHECK: &str = "check";
 
-// A box to tick, filled with the accent once ticked. The row it sits in
+// A box to tick, filled with the accent once ticked, or with the text color
+// where the accent says waiting, as an on switch is (switch_on). The row it sits in
 // takes the click, so its label can be clicked too; in the CHECK group its
 // edge firms to the text color under the pointer.
 pub fn checkbox(on: bool, t: &Tokens) -> Stateful<Div> {
-    let check = icon("icons/check.svg", ICON_XS, t.accent_fg);
-    let (lit, accent_hover) = (t.text_secondary, t.accent_hover);
+    let (fill, accent_hover) = check_fill(t);
+    let check = icon("icons/check.svg", ICON_XS, check_ink(t));
+    let lit = t.text_secondary;
     div()
         .id("checkbox")
         .flex()
@@ -1995,8 +2065,8 @@ pub fn checkbox(on: bool, t: &Tokens) -> Stateful<Div> {
         .rounded(px(R_CHECK))
         .border_1()
         .when(on, |el| {
-            el.bg(t.accent)
-                .border_color(t.accent)
+            el.bg(fill)
+                .border_color(fill)
                 .group_hover(CHECK, move |s| {
                     s.bg(accent_hover).border_color(accent_hover)
                 })
@@ -2019,9 +2089,15 @@ pub fn check_row(
     t: &Tokens,
 ) -> Stateful<Div> {
     let ticked = if on { Toggled::True } else { Toggled::False };
+    // Padded out past its box and words, so ringed's ring, drawn inside
+    // the row, clears the box. Not taken back with a negative margin:
+    // inside a row sized by what it holds, that throws the row's width off
+    // and pushes what follows out of place.
     ringed(el, Role::CheckBox, label, t)
         .aria_toggled(ticked)
-        .rounded(px(R_XS))
+        .px(px(S4))
+        .py(px(S2))
+        .rounded(px(R_SM))
         .flex()
         .items_center()
         .gap(px(S8))
@@ -2519,7 +2595,11 @@ fn chip_in(
     } else {
         (t.raised, t.text_secondary, raised, t.raised.blend(t.hover))
     };
-    let with_keys = if lit { ring(None, t) } else { with_keys };
+    let with_keys = if lit {
+        ring_round(Some(fill), None, t)
+    } else {
+        with_keys
+    };
     keyable(div().id(id), Role::Button, label.clone(), move |s| {
         s.shadow(with_keys)
     })
@@ -2599,8 +2679,9 @@ pub fn popup_list(
 }
 
 // One line of a pop-up button's list, a menu line tall: a check in its
-// slot by the choice held, and lit, the solid accent fill a menu's
-// highlighted line has, with everything on it in the color drawn there.
+// slot by the choice held, and lit where the keys or the pointer are, with
+// a list's lifted fill (lift), never the accent, which says waiting in
+// kennel's own theme.
 pub fn popup_line(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -2608,7 +2689,7 @@ pub fn popup_line(
     lit: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let text = popup_ink(lit, t);
+    let text = popup_ink(t);
     let check = div()
         .flex()
         .flex_none()
@@ -2620,9 +2701,9 @@ pub fn popup_line(
     popup_line_led(id, label, chosen, lit, check, t)
 }
 
-// The color a pop-up line's words and marks are drawn in.
-pub fn popup_ink(lit: bool, t: &Tokens) -> Hsla {
-    if lit { t.accent_fg } else { t.text_primary }
+// The color a pop-up line's words and marks are drawn in, lit or not.
+pub fn popup_ink(t: &Tokens) -> Hsla {
+    t.text_primary
 }
 
 // A pop-up line that opens on `lead`, a mark like an agent's logo, in
@@ -2637,8 +2718,8 @@ pub fn popup_line_led(
     t: &Tokens,
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
-    let text = popup_ink(lit, t);
-    div()
+    let text = popup_ink(t);
+    let el = div()
         .id(id)
         .option(lit)
         .aria_toggled(if chosen {
@@ -2655,9 +2736,9 @@ pub fn popup_line_led(
         .rounded(px(R_XS))
         .typ(Type::Small)
         .text_color(text)
-        .when(lit, |el| el.bg(t.accent))
         .child(lead)
-        .child(div().flex_1().min_w_0().truncate().child(label))
+        .child(div().flex_1().min_w_0().truncate().child(label));
+    if lit { lift(el, t) } else { el }
 }
 
 // One step of a stepper, a segment tall, inside a track_well like a
@@ -2735,14 +2816,19 @@ pub fn icon_button_slot() -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Kind, Named, Rect, Size, TIP_TYPE, Tips, Tone, button_order, combo_parts, icon_face,
-        key_joiner, key_tip, middle, ring_needs_line, shared_arrows, split_keys, start, title_cut,
-        wraps,
+        Kind, Named, Rect, Size, TIP_TYPE, Tips, Tone, accent_waits, button_order, check_fill,
+        check_ink, combo_parts, icon_face, key_joiner, key_tip, middle, ring_needs_line,
+        ring_round, segment_step, shared_arrows, split_keys, start, switch_on, title_cut, wraps,
     };
+    use crate::prefs::AccentChoice;
+    use crate::ui::color::{contrast, layered, over};
+    use crate::ui::palettes::PALETTES;
     use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
     use crate::ui::style::{H_INPUT, ICON, ICON_LG, ICON_SM, Type};
     use crate::ui::style::{H_KEYCAP, S4};
+    use crate::ui::theme::derive;
+    use gpui_kit::Keystroke;
     use gpui_kit::{Element, InteractiveElement, Role, accesskit, div};
     use std::time::{Duration, Instant};
 
@@ -2992,5 +3078,102 @@ mod tests {
             !just.warm(now + TOOLTIP_WARM),
             "cold again once the spell ends"
         );
+    }
+
+    // The arrows inside a segmented control: a step each way, stopping at
+    // the ends, home and end to them, and nothing with a modifier held.
+    #[test]
+    fn the_arrows_step_along_a_segmented_control() {
+        let step = |key: &str, at: usize| segment_step(&Keystroke::parse(key).unwrap(), at, 3);
+        assert_eq!(step("right", 0), Some(1));
+        assert_eq!(step("right", 2), Some(2));
+        assert_eq!(step("left", 1), Some(0));
+        assert_eq!(step("left", 0), Some(0));
+        assert_eq!(step("home", 2), Some(0));
+        assert_eq!(step("end", 0), Some(2));
+        assert_eq!(step("up", 1), None);
+        assert_eq!(step("shift-right", 1), None);
+        assert_eq!(
+            segment_step(&Keystroke::parse("right").unwrap(), 0, 0),
+            None
+        );
+    }
+
+    // Every accent with every theme, the theme's own first.
+    fn every_theme() -> impl Iterator<Item = (&'static str, crate::ui::theme::Tokens)> {
+        [None]
+            .into_iter()
+            .chain(AccentChoice::ALL.iter().copied().map(Some))
+            .flat_map(|accent| PALETTES.iter().map(move |p| (p.id, derive(p, accent))))
+    }
+
+    // An on switch where the accent says waiting is the text color, part
+    // way: it stands off the planes a switch sits on, the white knob stands
+    // off it, and on reads apart from off. Elsewhere it is the accent.
+    #[test]
+    fn an_on_switch_is_neutral_where_the_accent_says_waiting() {
+        let mut neutral = 0;
+        for (id, t) in every_theme() {
+            let (on, hover) = switch_on(&t);
+            if !accent_waits(&t) {
+                assert_eq!((on, hover), (t.accent, t.accent_hover), "{id}");
+                continue;
+            }
+            neutral += 1;
+            for plane in [t.bg_chrome, t.bg_pane, t.bg_elevated, t.overlay] {
+                for track in [on, hover] {
+                    let track = over(track, plane);
+                    let knob = contrast(t.switch_knob, track);
+                    assert!(knob >= 1.5, "{id}: knob {knob:.2} on the track");
+                    let edge = contrast(track, plane);
+                    assert!(edge >= 3., "{id}: on track {edge:.2} on its plane");
+                }
+                let apart = contrast(over(on, plane), over(t.switch_off, plane));
+                assert!(apart >= 2., "{id}: on {apart:.2} from off");
+            }
+        }
+        assert!(neutral > 0, "kennel's own theme says waiting in its accent");
+    }
+
+    // A ticked box's tick stands off its fill on every plane a box sits on,
+    // whether the fill is the accent or the text color.
+    #[test]
+    fn a_ticked_box_shows_its_tick_in_every_theme() {
+        for (id, t) in every_theme() {
+            let (fill, hover) = check_fill(&t);
+            for plane in [t.bg_pane, t.bg_elevated, t.overlay] {
+                for face in [fill, hover] {
+                    let face = over(face, plane);
+                    let tick = contrast(check_ink(&t), face);
+                    assert!(tick >= 3., "{id}: tick {tick:.2} on its box");
+                }
+            }
+        }
+    }
+
+    // Two see-through layers as one color look the same over any plane as
+    // the two painted one after the other.
+    #[test]
+    fn layered_colors_match_painting_them_in_turn() {
+        let t = derive(&PALETTES[0], None);
+        let (top, under) = (t.accent.opacity(0.4), t.switch_off);
+        for plane in [t.bg_pane, t.bg_elevated, t.overlay] {
+            let one = over(layered(top, under), plane).to_rgb();
+            let two = over(top, over(under, plane)).to_rgb();
+            for (a, b) in [(one.r, two.r), (one.g, two.g), (one.b, two.b)] {
+                assert!((a - b).abs() < 1e-3, "{a} {b}");
+            }
+        }
+    }
+
+    // The keys' ring hugs a solid face from outside, and lies inside one
+    // that is clear or see-through, where a shadow under it would fill it.
+    #[test]
+    fn the_ring_never_fills_a_clear_face() {
+        let t = derive(&PALETTES[0], None);
+        let outside = |ring: &[gpui_kit::BoxShadow]| ring.iter().all(|s| !s.inset);
+        assert!(outside(&ring_round(Some(t.raised), None, &t)));
+        assert!(!outside(&ring_round(None, None, &t)));
+        assert!(!outside(&ring_round(Some(t.accent_soft), None, &t)));
     }
 }

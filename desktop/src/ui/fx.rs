@@ -13,7 +13,7 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::Task;
+use gpui_kit::{App, FocusHandle, Task};
 
 use super::spring::Spring;
 use super::style::{ENTER, EXIT, FADE, KNOB, LOCATE, PULSE, PULSES, RISE, S4, SLIDE};
@@ -357,6 +357,9 @@ pub struct Fx {
     // out, by the control's name.
     thumbs: HashMap<SlideKey, Thumb>,
     pub laid: Laid,
+    // Their segments' focus handles, one for each segment last laid out:
+    // the keys stop at a control once and the arrows move inside it.
+    stops: HashMap<SlideKey, Vec<FocusHandle>>,
     // When each tab started waiting on you, while its halo plays.
     pub pulses: HashMap<TabId, Instant>,
     // The row the switcher jumped to, while its ring fades.
@@ -400,6 +403,7 @@ impl Fx {
             knobs: HashMap::new(),
             thumbs: HashMap::new(),
             laid: Laid::default(),
+            stops: HashMap::new(),
             pulses: HashMap::new(),
             locate: None,
             recent: Presence::new(0., 0.),
@@ -619,6 +623,37 @@ impl Fx {
             knob.snap();
         }
         knob.value
+    }
+
+    // A focus handle for each of control `key`'s segments as last laid
+    // out, kept from frame to frame so the keys stay on a segment. Before
+    // its first layout there are none, and its segments are tab stops of
+    // their own for that one frame.
+    pub fn stops(&mut self, key: SlideKey, cx: &App) -> Vec<FocusHandle> {
+        let laid = self.laid.borrow().get(&key).map_or(0, Vec::len);
+        let stops = self.stops.entry(key).or_default();
+        while stops.len() < laid {
+            stops.push(cx.focus_handle());
+        }
+        stops.clone()
+    }
+
+    // With the keys on a segment of a segmented control, that control's
+    // last segment (or its first, going back): tab leaves the control from
+    // there, so it never stops at the control's own chosen segment on its
+    // way out.
+    pub fn segments_end(&self, focused: &FocusHandle, forward: bool) -> Option<FocusHandle> {
+        let laid = self.laid.borrow();
+        self.stops.iter().find_map(|(key, stops)| {
+            let drawn = &stops[..laid.get(key).map_or(0, Vec::len).min(stops.len())];
+            if !drawn.contains(focused) {
+                return None;
+            }
+            match forward {
+                true => drawn.last().cloned(),
+                false => drawn.first().cloned(),
+            }
+        })
     }
 
     // Where segmented control `key`'s thumb is drawn, heading for segment

@@ -668,3 +668,37 @@ fn the_copies_menu_copies_with_enter_and_shuts_with_esc_a_click_or_typing() {
     assert_eq!(copies(&mut h), None);
     assert!(is_open(&mut h));
 }
+
+// A segmented control is one stop, on its chosen segment, as a radio group
+// is: the arrows move the keys between its segments, space picks the one
+// they are on, and tab goes on from any of them to the next control.
+#[test]
+fn a_segmented_control_is_one_stop_with_the_arrows_inside_it() {
+    let theme = |h: &mut Headless| h.read(|this, _, _| this.prefs.theme);
+    let mut h = Headless::new();
+    h.steps("settings");
+    // Laid out once, its segments have their focus handles.
+    h.window.draw();
+    let modes = ["control:System", "control:Light", "control:Dark"];
+    let forward = h.round("tab", 400);
+    let stops: Vec<&String> = forward
+        .iter()
+        .filter(|f| modes.contains(&f.as_str()))
+        .collect();
+    assert_eq!(stops, ["control:System"]);
+    h.tab_to("control:System");
+    h.press("right");
+    assert_eq!(h.focused(), "control:Light");
+    assert_eq!(theme(&mut h), crate::prefs::ThemeChoice::System);
+    h.press("right");
+    h.press("right");
+    assert_eq!(h.focused(), "control:Dark");
+    h.press("space");
+    assert_eq!(theme(&mut h), crate::prefs::ThemeChoice::Dark);
+    h.press("home");
+    assert_eq!(h.focused(), "control:System");
+    h.press("tab");
+    assert!(!modes.contains(&h.focused().as_str()), "{}", h.focused());
+    h.press("shift-tab");
+    assert_eq!(h.focused(), "control:Dark");
+}

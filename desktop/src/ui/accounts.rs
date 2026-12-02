@@ -13,7 +13,7 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::text::fit;
 
-use super::controls::{Named, divider, icon, lit, on_lit, sheet_header};
+use super::controls::{Named, divider, icon, lift, sheet_header};
 use super::forms::{EnvFor, EnvForm};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer_with};
 use super::style::px;
@@ -849,18 +849,17 @@ impl Workspace {
             true => format!("{}, in use", line.name),
             false => line.name.clone(),
         };
-        let on = |rest: Hsla| on_lit(selected, rest, t);
         let detail = div()
             .min_w_0()
             .truncate()
-            .text_color(on(t.text_muted))
+            .text_color(t.text_muted)
             .map(|el| match line.path {
                 true => el.typ(Type::Mono),
                 false => el.typ(Type::Small),
             })
             .child(line.detail);
-        // Lit in the accent where the keys or the pointer are, as the quick
-        // switcher's and the workspaces' rows are.
+        // Lifted where the keys or the pointer are, as the quick switcher's
+        // and the workspaces' rows are.
         div()
             .id(("account-row", i))
             .option(selected)
@@ -875,14 +874,14 @@ impl Workspace {
             .px(px(INSET_X))
             .rounded(px(R_SM))
             .typ(Type::Small)
-            .when(selected, |el| lit(el, t))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK))
-                    .child(icon(line.mark, ICON, on(t.text_muted))),
+                    .child(icon(line.mark, ICON, t.text_muted)),
             )
             .child(
                 div()
@@ -897,7 +896,7 @@ impl Workspace {
                             .max_w(relative(0.6))
                             .truncate()
                             .typ(Type::Body)
-                            .text_color(on(t.text_primary))
+                            .text_color(t.text_primary)
                             .child(line.name),
                     )
                     .child(detail),
@@ -909,7 +908,7 @@ impl Workspace {
                     .justify_center()
                     .w(px(MARK))
                     .when(line.current, |el| {
-                        el.child(icon("icons/check.svg", ICON, on(t.accent_text)))
+                        el.child(icon("icons/check.svg", ICON, t.accent_text))
                     }),
             )
             .on_mouse_move(cx.listener(move |this, _, _, cx| {

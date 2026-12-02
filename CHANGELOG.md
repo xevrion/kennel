@@ -54,6 +54,13 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Changed
 
+- In settings each segmented choice is one `Tab` stop instead of one per segment: `Left` and
+  `Right` move along it, `Home` and `End` go to its ends, and `Space` or `Enter` picks.
+- Where the accent is the amber that means a tab is waiting on you, as in Kennel's own
+  themes, an on switch and a ticked checkbox are in the text color instead. Other themes and
+  accents keep the accent.
+- The row the keys are on in the workspaces list, the account list and pop-up lists is lifted
+  in the list's own fill instead of a solid slab of the accent.
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
   Start menu, Task Manager, Scoop and winget say Kennel. Installing over kennel.app, with
@@ -304,6 +311,9 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Fixed
 
+- The keyboard's ring no longer fills a control with a clear face, such as a segment, a ghost
+  button, a stepper or a switch, in the accent, which left its words hard to read in every
+  theme. It is an outline just inside the control's edge.
 - The agent presets match their vendors' docs as of 2026-12-01: Copilot and Grok tabs are
   given a session id and wake into that session (checked against their docs, not yet tried
   with those CLIs), a Vibe tab wakes into its folder's latest session, and Cursor is named
