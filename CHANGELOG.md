@@ -63,7 +63,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
   the right where the bar's are. It no longer repeats the program, folder and note the pane
   header shows.
 - The layout map in a split's pane headers marks the pane with the keys in the text color
-  instead of orange, so orange stays for tabs waiting on you.
+  instead of the accent color, which in Kennel's own themes is the orange of a tab waiting
+  on you.
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
   Start menu, Task Manager, Scoop and winget say Kennel. Installing over kennel.app, with
