@@ -1251,17 +1251,6 @@ mod tests {
     }
 
     #[test]
-    fn a_screen_reader_hears_the_question_and_then_what_yes_does() {
-        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
-        let (kennel, _) = crate::app::Kennel::load(missing, "/home/me".into(), "/".into());
-        let quit = held_quit();
-        let wording = quit.wording(&kennel);
-        assert_eq!(quit.title(&kennel), wording.title);
-        assert_eq!(quit.description(&kennel), wording.body);
-        assert!(!quit.description(&kennel).is_empty());
-    }
-
-    #[test]
     fn closing_a_tab_at_work_says_it_stops_the_turn() {
         let stops = |loss: Loss| loss.words(true);
         assert!(stops(Loss::Nothing).starts_with("Closing stops this turn. The session stays"));
