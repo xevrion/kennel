@@ -657,7 +657,7 @@ impl Workspace {
             }
             false => icon_button_slot().into_any_element(),
         });
-        item_row(("account-setting", i), row.name.clone(), false, t)
+        item_row(("account-setting", i), row.name.clone(), i == 0, t)
             // The mark sits level with the name.
             .child(mark_tile(icon(assets::USER, ICON, t.text_secondary), t).self_start())
             .child(details)

@@ -278,6 +278,21 @@ Every change you can see or feel in Kennel, newest first. The format follows
   section picked in the nav lands with its title at the same height as the first one's.
 - The settings header no longer says “Settings” beside a gear: once a section's own title
   scrolls up under it, the header names that section, in line with the page.
+- The settings header's “Done” sits on the right edge of the page's column, in line with
+  the buttons and switches on the cards, instead of out at the window's edge. Where Kennel
+  draws the window's buttons on the right, a narrow window moves it in just far enough to
+  clear them.
+- “New tabs run” in settings is a pop-up list with each choice's logo once you have an agent
+  of your own beside Claude, Codex and a shell, instead of a row of segments that wrapped
+  onto a second line.
+- The theme you picked is the first card in its gallery when settings opens, and it wears a
+  ring in the muted text color and a check instead of two orange marks, so orange on the page
+  is the keyboard's ring alone. Picking another theme moves no card until you open settings
+  again.
+- Saved prompts and sets in settings start at the card's left edge, where the rows above them
+  start their words or their mark, instead of 16 px further in, and Settings › Accounts says
+  what an account is over its card instead of in a row titled “Accounts” under the heading
+  “Accounts”.
 - A theme's heading in settings names the theme alone. Who made it and its license are on
   its card's tooltip, and under About › Themes for the two in use.
 - Settings lines that named a key first now end with it (“The tab you're on always shows.
@@ -395,6 +410,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Fixed
 
+- Picking Appearance in the settings nav after another section left its title 8 px higher than
+  every other section's. Every section's title now lands at one height.
 - The keyboard's ring no longer fills a control with a clear face, such as a segment, a ghost
   button, a stepper or an off switch, in the accent, which left its words hard to read in every
   theme. It is an outline just inside the control's edge.
