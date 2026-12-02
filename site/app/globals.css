@@ -117,7 +117,8 @@
      kennel in the dark. Each plane is its own step of grey, as in the app:
      the chrome round the pane, the pane (an island on it), raised cards,
      fields and overlays. Amber (--app-warn) means waiting on you and
-     nothing else. */
+     nothing else; blue (--app-unseen, the app's done) is a finished turn
+     you haven't seen. */
   --app-side: #e6e9ef; /* the chrome: sidebar and window */
   --app-bg: #eff1f5; /* the pane */
   --app-raised: #fafbfc;
@@ -186,7 +187,7 @@
   --app-warn: #ffa21a;
   --app-wash: #18140f;
   --app-working: #f6f1e4;
-  --app-unseen: #f6f1e4;
+  --app-unseen: #8ab4ff;
   --app-accent: #ffa21a;
   --app-ok: #7ed9a0;
   --app-danger: #ff6b5b;

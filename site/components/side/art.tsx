@@ -309,7 +309,7 @@ export function RaceArt() {
                     <StatusMark status="working" label={false} /> Working
                   </span>
                   <span className="kv-fade absolute inset-0 flex items-center gap-1.5 text-[12px] text-app-fg" style={d(l.done)}>
-                    <span className="size-1.5 rounded-full bg-app-unseen" /> Finished
+                    <span className="size-[7px] rounded-full bg-app-unseen" /> Finished
                   </span>
                 </div>
                 <div className="kv-fade mt-2 text-[12px] tabular-nums" style={d(l.done + 120)}>
@@ -432,7 +432,7 @@ export function MiniArt() {
                 style={d(350 + i * 70)}
               >
                 <span className="flex w-3 flex-none justify-center">
-                  {r.status === "running" ? <span className="size-1.5 rounded-full bg-app-unseen" /> : <StatusMark status={r.status} label={false} halo={r.status === "waiting"} />}
+                  {r.status === "running" ? <span className="size-[7px] rounded-full bg-app-unseen" /> : <StatusMark status={r.status} label={false} halo={r.status === "waiting"} />}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] leading-5 text-app-fg">{r.name}</span>

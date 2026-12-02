@@ -2083,12 +2083,18 @@ mod tests {
                 assert_eq!(parse(written), rgb_of(c), "{id}: {name} is {written}");
             }
         }
-        // The site's dark drawings show finished and unseen in the
-        // lamplight, as its working; the light ones in the app's blue.
-        let t = derive(palettes::by_id("kennel-light").unwrap(), None);
-        let start = light.find("--app-unseen:").unwrap() + "--app-unseen:".len();
-        let written = light[start..].split(';').next().unwrap().trim();
-        assert_eq!(parse(written), rgb_of(t.done));
+        // A finished turn you haven't seen wears the app's done blue in
+        // the site's drawings too, dark and light.
+        for (block, id) in [(light, "kennel-light"), (dark, "kennel")] {
+            let t = derive(palettes::by_id(id).unwrap(), None);
+            let start = block.find("--app-unseen:").unwrap() + "--app-unseen:".len();
+            let written = block[start..].split(';').next().unwrap().trim();
+            assert_eq!(
+                parse(written),
+                rgb_of(t.done),
+                "{id}: --app-unseen is {written}"
+            );
+        }
     }
 
     // Busy and your move sit side by side in the sidebar, so their hues

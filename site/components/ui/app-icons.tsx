@@ -19,12 +19,12 @@ export function Icon({ of: Of, size = ICON, className = "" }: { of: LucideIcon; 
   return <Of aria-hidden width={size} height={size} strokeWidth={1.75} className={`flex-none ${className}`} />;
 }
 
-// A finished turn you haven't looked at yet: the app's 6 px pip, in the
-// working color (never amber, which means waiting on you), in a 14 px box.
+// A finished turn you haven't looked at yet: the app's 7 px done dot, in
+// its own blue (never amber, which means waiting on you), in a 14 px box.
 export function UnseenPip({ className = "" }: { className?: string }) {
   return (
     <span aria-hidden className={`flex size-3.5 flex-none items-center justify-center ${className}`}>
-      <span className="size-1.5 rounded-full bg-app-unseen" />
+      <span className="size-[7px] rounded-full bg-app-unseen" />
     </span>
   );
 }
