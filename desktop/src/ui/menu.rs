@@ -2458,24 +2458,17 @@ fn draw_line(
             .into_any_element();
     };
     // The highlighted line; "move to" or the brake stays lit while its
-    // submenu is open. Lit, it is a solid accent fill, a danger line's solid
-    // red, with every word and mark on it in the color drawn on that fill,
-    // as a native menu's highlighted line is.
+    // submenu is open. Lit, it takes the neutral selected fill every list
+    // has, its words and marks in their own colors: the accent is kept for
+    // a tab waiting on you, the main button and the focus ring.
     let lit = (line.selected || opened == Some(index)) && line.enabled;
-    let fill = if item.danger() { t.danger } else { t.accent };
-    let on_fill = if item.danger() {
-        t.danger_fg
-    } else {
-        t.accent_fg
-    };
-    let (text, mark, quiet) = match (line.enabled, item.danger(), lit) {
-        (false, ..) if item.says_where() => (t.text_secondary, t.text_secondary, t.text_muted),
+    let (text, mark, quiet) = match (line.enabled, item.danger()) {
+        (false, _) if item.says_where() => (t.text_secondary, t.text_secondary, t.text_muted),
         // A line that can't be used is the line itself at half strength
         // (`dim` below), never a grey of its own.
-        (false, ..) => (t.text_primary, t.text_muted, t.text_muted),
-        (true, _, true) => (on_fill, on_fill, on_fill),
-        (true, true, false) => (t.danger_text, t.danger_text, t.text_muted),
-        (true, false, false) => (t.text_primary, t.text_secondary, t.text_muted),
+        (false, _) => (t.text_primary, t.text_muted, t.text_muted),
+        (true, true) => (t.danger_text, t.danger_text, t.text_muted),
+        (true, false) => (t.text_primary, t.text_secondary, t.text_muted),
     };
     // Everything on a line that can't be used fades but the note saying
     // why, which stays muted at full strength so it is the line's one
@@ -2501,7 +2494,7 @@ fn draw_line(
         .rounded(px(R_XS))
         .typ(Type::Body)
         .text_color(text)
-        .when(lit, |el| el.bg(fill))
+        .when(lit, |el| el.bg(t.selected))
         .child(icon(item.icon(), ICON, mark).when(dim, |el| el.opacity(DISABLED)))
         .child(
             div()

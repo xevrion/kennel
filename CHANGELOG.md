@@ -414,6 +414,9 @@ Every change you can see or feel in Kennel, newest first. The format follows
   choices show once its limits are known. A weekly brake stops the tab at its share of the
   week. A brake kept from before on a window the account doesn't report stays as it was, and
   its menu says it can't stop the tab, above the choices that can.
+- The line under the pointer or the keys in a menu is lifted in the neutral selected fill,
+  as in every other list, instead of a solid slab of the accent, in every theme and with any
+  accent.
 - Picking Appearance in the settings nav after another section left its title 8 px higher than
   every other section's. Every section's title now lands at one height.
 - The keyboard's ring no longer fills a control with a clear face, such as a segment, a ghost
