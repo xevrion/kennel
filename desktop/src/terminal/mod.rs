@@ -965,6 +965,12 @@ impl TerminalView {
         let (cols, rows) = (size.cols, size.rows);
         if self.set_size(size, cx) {
             cx.emit(TerminalEvent::GridChanged(size));
+            // The text was read for the old size, before this frame
+            // resized the grid: read it again on the next one.
+            if window.is_a11y_active() {
+                self.reading.changed();
+                cx.notify();
+            }
         }
         // Before the grid paints its matches: output or a resize, maybe
         // while another tab showed, may have moved them.
@@ -984,6 +990,12 @@ impl TerminalView {
             rows,
         };
         self.geometry = Some(geometry);
+        self.reading.shared.place.set(Some(a11y::Cells {
+            origin: geometry.origin,
+            cell_w: metrics.cell_w,
+            line_h: metrics.line_h,
+            scale,
+        }));
         geometry
     }
 
@@ -1522,39 +1534,23 @@ impl TerminalView {
         window: &Window,
         cx: &mut Context<TerminalView>,
     ) -> Option<Rc<a11y::ScreenText>> {
-        if !window.is_a11y_active() {
-            self.reading.forget();
-            return None;
+        let screen = &self.screen;
+        let (text, redraw) = self
+            .reading
+            .frame(window.is_a11y_active(), Instant::now(), || {
+                a11y::read(screen)
+            });
+        if let Some(wait) = redraw {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.reading.waited();
+                    cx.notify();
+                });
+            })
+            .detach();
         }
-        let now = Instant::now();
-        match self.reading.next(now) {
-            a11y::Next::Read => Some(self.reading.store(a11y::read(&self.screen), now)),
-            a11y::Next::Keep => self.reading.text(),
-            a11y::Next::Wait(wait) => {
-                if !self.reading.waiting {
-                    self.reading.waiting = true;
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(wait).await;
-                        let _ = this.update(cx, |this, cx| {
-                            this.reading.waiting = false;
-                            cx.notify();
-                        });
-                    })
-                    .detach();
-                }
-                self.reading.text()
-            }
-        }
-    }
-
-    fn a11y_cells(&self, window: &Window) -> Option<a11y::Cells> {
-        let geometry = self.geometry?;
-        Some(a11y::Cells {
-            origin: geometry.origin,
-            cell_w: geometry.metrics.cell_w,
-            line_h: geometry.metrics.line_h,
-            scale: window.scale_factor(),
-        })
+        text
     }
 }
 
@@ -1569,7 +1565,7 @@ impl Render for TerminalView {
             self.wake_blink(cx);
         }
         let text = self.screen_text(window, cx);
-        let cells = self.a11y_cells(window);
+        let shared = self.reading.shared.clone();
         // The find bar is the terminal's sibling, not its child: keys typed
         // into it must never bubble up to the terminal and on to the program.
         let terminal = div()
@@ -1577,7 +1573,7 @@ impl Render for TerminalView {
             .role(Role::Terminal)
             .aria_label(self.a11y_name.clone())
             .when_some(text, |el, text| {
-                el.a11y_synthetic_children(move |builder| a11y::push(&text, cells, builder))
+                el.a11y_synthetic_children(move |builder| shared.push(&text, builder))
             })
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)

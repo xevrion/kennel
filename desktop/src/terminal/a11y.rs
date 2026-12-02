@@ -3,6 +3,7 @@
 //! connected, at most every READ_EVERY, and only after the view was told
 //! something changed, so a terminal at rest costs nothing.
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -26,10 +27,34 @@ pub struct ScreenText {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    // Each char with its column and width in cells.
-    pub chars: Vec<(String, u16, u8)>,
+    pub text: String,
+    // Each char of the text: its length in bytes, its column and its width
+    // in cells. A char is a cell's whole text, accents and all.
+    pub chars: Vec<Char>,
     // The row runs on into the next one: a long line the terminal wrapped.
     pub wraps: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Char {
+    pub len: usize,
+    pub col: u16,
+    pub width: u8,
+}
+
+impl Row {
+    // Whether each char is blank, as trimming and word starts see it.
+    fn blanks(&self) -> Vec<bool> {
+        let mut at = 0;
+        self.chars
+            .iter()
+            .map(|c| {
+                let blank = self.text[at..at + c.len].trim().is_empty();
+                at += c.len;
+                blank
+            })
+            .collect()
+    }
 }
 
 impl ScreenText {
@@ -42,8 +67,7 @@ impl ScreenText {
     // A row's text as its run holds it: a line break ends every row but the
     // last unless the line goes on in the next row.
     fn run_text(&self, i: usize) -> String {
-        let row = &self.rows[i];
-        let mut text: String = row.chars.iter().map(|(c, _, _)| c.as_str()).collect();
+        let mut text = self.rows[i].text.clone();
         if self.ends_line(i) {
             text.push('\n');
         }
@@ -67,6 +91,7 @@ pub fn read(screen: &Screen) -> ScreenText {
     let mut caret = None;
     for y in 0..rows {
         let line = &grid[Line(i32::from(y) - offset)];
+        let mut text = String::with_capacity(usize::from(cols));
         let mut chars = Vec::with_capacity(usize::from(cols));
         let mut at = None;
         for x in 0..cols {
@@ -80,31 +105,41 @@ pub fn read(screen: &Screen) -> ScreenText {
             {
                 continue;
             }
-            let mut c = String::from(cell.c);
+            let start = text.len();
+            text.push(cell.c);
             if let Some(extra) = cell.zerowidth() {
-                c.extend(extra);
+                text.extend(extra);
             }
             let width = if cell.flags.contains(Flags::WIDE_CHAR) {
                 2
             } else {
                 1
             };
-            chars.push((c, x, width));
+            chars.push(Char {
+                len: text.len() - start,
+                col: x,
+                width,
+            });
         }
         let wraps = line[Column(usize::from(cols) - 1)]
             .flags
             .contains(Flags::WRAPLINE);
+        let mut row = Row { text, chars, wraps };
         if !wraps {
-            let filled = chars
+            let filled = row
+                .blanks()
                 .iter()
-                .rposition(|(c, _, _)| c.trim() != "")
+                .rposition(|blank| !blank)
                 .map_or(0, |i| i + 1);
-            chars.truncate(filled.max(at.unwrap_or(0)));
+            let keep = filled.max(at.unwrap_or(0)).min(row.chars.len());
+            let bytes = row.chars[..keep].iter().map(|c| c.len).sum();
+            row.chars.truncate(keep);
+            row.text.truncate(bytes);
         }
         if let Some(at) = at {
-            caret = Some((usize::from(y), at.min(chars.len())));
+            caret = Some((usize::from(y), at.min(row.chars.len())));
         }
-        out.push(Row { chars, wraps });
+        out.push(row);
     }
     let last_used = out
         .iter()
@@ -124,15 +159,27 @@ pub struct Cells {
     pub scale: f32,
 }
 
-// The runs, one per row, and the caret, set on the terminal's own node.
-pub fn push(text: &ScreenText, cells: Option<Cells>, builder: &mut A11ySubtreeBuilder) {
-    let ids: Vec<NodeId> = (0..text.rows.len())
-        .map(|i| builder.synthetic_node_id(i))
-        .collect();
-    for (i, node) in runs(text, cells).into_iter().enumerate() {
-        builder.push_child(ids[i], node);
+// The terminal's nodes for one frame: a run per row, under the terminal's
+// own node, and the caret, which goes on the terminal's node.
+pub struct Subtree {
+    pub runs: Vec<(NodeId, Node)>,
+    pub caret: Option<TextSelection>,
+}
+
+pub fn subtree(text: &ScreenText, runs: Vec<Node>, id: impl Fn(usize) -> NodeId) -> Subtree {
+    let ids: Vec<NodeId> = (0..runs.len()).map(id).collect();
+    Subtree {
+        caret: caret(text, &ids),
+        runs: ids.into_iter().zip(runs).collect(),
     }
-    if let Some(selection) = caret(text, &ids) {
+}
+
+pub fn push(text: &ScreenText, runs: Vec<Node>, builder: &mut A11ySubtreeBuilder) {
+    let tree = subtree(text, runs, |i| builder.synthetic_node_id(i));
+    for (id, node) in tree.runs {
+        builder.push_child(id, node);
+    }
+    if let Some(selection) = tree.caret {
         builder.parent_node().set_text_selection(selection);
     }
 }
@@ -144,11 +191,7 @@ pub fn runs(text: &ScreenText, cells: Option<Cells>) -> Vec<Node> {
 fn run(text: &ScreenText, i: usize, cells: Option<Cells>) -> Node {
     let row = &text.rows[i];
     let mut node = Node::new(Role::TextRun);
-    let mut lengths: Vec<u8> = row
-        .chars
-        .iter()
-        .map(|(c, _, _)| c.len().min(255) as u8)
-        .collect();
+    let mut lengths: Vec<u8> = row.chars.iter().map(|c| c.len.min(255) as u8).collect();
     if text.ends_line(i) {
         lengths.push(1);
     }
@@ -166,22 +209,18 @@ fn run(text: &ScreenText, i: usize, cells: Option<Cells>) -> Node {
         let end: f32 = row
             .chars
             .last()
-            .map_or(0., |(_, x, wide)| (f32::from(*x) + f32::from(*wide)) * w);
+            .map_or(0., |c| (f32::from(c.col) + f32::from(c.width)) * w);
         node.set_bounds(Rect {
             x0: f64::from(left * s),
             y0: f64::from(top * s),
             x1: f64::from((left + end.max(w)) * s),
             y1: f64::from((top + h) * s),
         });
-        let mut positions: Vec<f32> = row
-            .chars
-            .iter()
-            .map(|(_, x, _)| f32::from(*x) * w * s)
-            .collect();
+        let mut positions: Vec<f32> = row.chars.iter().map(|c| f32::from(c.col) * w * s).collect();
         let mut widths: Vec<f32> = row
             .chars
             .iter()
-            .map(|(_, _, wide)| f32::from(*wide) * w * s)
+            .map(|c| f32::from(c.width) * w * s)
             .collect();
         if text.ends_line(i) {
             positions.push(end * s);
@@ -197,9 +236,9 @@ fn run(text: &ScreenText, i: usize, cells: Option<Cells>) -> Node {
 // after it, and a row's leading blanks are a word of their own. The list
 // holds u8s, so a word past the 255th char of a row goes unmarked.
 fn word_starts(row: &Row) -> Vec<u8> {
-    let blank = |i: usize| row.chars[i].0.trim().is_empty();
-    (1..row.chars.len().min(256))
-        .filter(|&i| blank(i - 1) && !blank(i))
+    let blank = row.blanks();
+    (1..blank.len().min(256))
+        .filter(|&i| blank[i - 1] && !blank[i])
         .map(|i| i as u8)
         .collect()
 }
@@ -216,6 +255,52 @@ fn caret(text: &ScreenText, ids: &[NodeId]) -> Option<TextSelection> {
     })
 }
 
+// The runs last built, and the text and place they were built for. gpui
+// asks for the nodes on every frame, also the many frames a sidebar's
+// spinner draws while the screen stays the same; a copy of the built
+// nodes costs a tenth of building them again.
+#[derive(Default)]
+pub struct Built {
+    from: Option<(Rc<ScreenText>, Option<Cells>)>,
+    runs: Vec<Node>,
+}
+
+impl Built {
+    pub fn runs(&mut self, text: &Rc<ScreenText>, cells: Option<Cells>) -> Vec<Node> {
+        let same = self
+            .from
+            .as_ref()
+            .is_some_and(|(t, c)| Rc::ptr_eq(t, text) && *c == cells);
+        if !same {
+            self.runs = runs(text, cells);
+            self.from = Some((text.clone(), cells));
+        }
+        self.runs.clone()
+    }
+}
+
+// What the terminal's node needs from its view on a frame, shared with the
+// closure gpui calls once the grid has laid out: where the grid is now
+// (set while it lays out) and the runs last built.
+#[derive(Clone, Default)]
+pub struct Shared {
+    pub place: Rc<Cell<Option<Cells>>>,
+    pub built: Rc<RefCell<Built>>,
+}
+
+impl Shared {
+    // gpui calls this after the terminal's grid has laid out this frame, so
+    // `place` says where it is drawn now, not where it was a frame ago.
+    pub fn push(&self, text: &Rc<ScreenText>, builder: &mut A11ySubtreeBuilder) {
+        let runs = self.built.borrow_mut().runs(text, self.place.get());
+        push(text, runs, builder);
+    }
+
+    fn forget(&self) {
+        *self.built.borrow_mut() = Built::default();
+    }
+}
+
 // When the text is read again: only once the view has been told something
 // changed, and not sooner than READ_EVERY after the last read.
 #[derive(Default)]
@@ -224,7 +309,8 @@ pub struct Reading {
     changed: bool,
     read_at: Option<Instant>,
     // A redraw already asked for, for when the wait is over.
-    pub waiting: bool,
+    waiting: bool,
+    pub shared: Shared,
 }
 
 #[derive(Debug, PartialEq)]
@@ -244,6 +330,7 @@ impl Reading {
     pub fn forget(&mut self) {
         self.text = None;
         self.read_at = None;
+        self.shared.forget();
     }
 
     pub fn next(&self, now: Instant) -> Next {
@@ -259,6 +346,36 @@ impl Reading {
             }
             _ => Next::Read,
         }
+    }
+
+    // The text for this frame, and how long to wait before drawing again
+    // when a change came too soon after the last read: only once per wait,
+    // so a stream of output asks for one redraw, not one per frame. Nothing
+    // at all, and nothing kept, while no screen reader is connected.
+    pub fn frame(
+        &mut self,
+        active: bool,
+        now: Instant,
+        read: impl FnOnce() -> ScreenText,
+    ) -> (Option<Rc<ScreenText>>, Option<Duration>) {
+        if !active {
+            self.forget();
+            return (None, None);
+        }
+        match self.next(now) {
+            Next::Read => (Some(self.store(read(), now)), None),
+            Next::Keep => (self.text(), None),
+            Next::Wait(wait) => {
+                let redraw = (!self.waiting).then_some(wait);
+                self.waiting = true;
+                (self.text(), redraw)
+            }
+        }
+    }
+
+    // The redraw asked for by `frame` has come.
+    pub fn waited(&mut self) {
+        self.waiting = false;
     }
 
     // The text just read. The same text as before keeps the old one, so
@@ -279,13 +396,14 @@ impl Reading {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cells, Next, READ_EVERY, Reading, ScreenText, read, runs};
+    use super::{Built, Cells, Next, READ_EVERY, Reading, ScreenText, read, runs, subtree};
     use accesskit_consumer::{Tree, TreeChangeHandler, TreeState};
     use gpui_kit::accesskit::{
         Node, NodeId, Role, TextPosition, TextSelection, Tree as TreeInfo, TreeId, TreeUpdate,
     };
     use gpui_kit::{Pixels, point};
     use kennel::term::{Colors, Rgb, Screen};
+    use std::rc::Rc;
     use std::time::{Duration, Instant};
 
     fn screen(cols: u16, rows: u16, bytes: &[u8]) -> Screen {
@@ -315,21 +433,20 @@ mod tests {
     const TERMINAL: NodeId = NodeId(1);
 
     // The tree a screen reader's adapter builds: a window holding the
-    // terminal, its runs under it, as gpui pushes them.
+    // terminal, with what push hands gpui: the runs as the terminal's
+    // children, by the ids it gave them, and the caret on the terminal.
     fn update(text: &ScreenText) -> TreeUpdate {
-        let ids: Vec<NodeId> = (0..text.rows.len())
-            .map(|i| NodeId(10 + i as u64))
-            .collect();
+        let tree = subtree(text, runs(text, None), |i| NodeId(10 + i as u64));
         let mut window = Node::new(Role::Window);
         window.set_children(vec![TERMINAL]);
         let mut terminal = Node::new(Role::Terminal);
         terminal.set_label("proj, Claude");
-        terminal.set_children(ids.clone());
-        if let Some(selection) = super::caret(text, &ids) {
+        terminal.set_children(tree.runs.iter().map(|(id, _)| *id).collect::<Vec<_>>());
+        if let Some(selection) = tree.caret {
             terminal.set_text_selection(selection);
         }
         let mut nodes = vec![(NodeId(0), window), (TERMINAL, terminal)];
-        nodes.extend(ids.into_iter().zip(runs(text, None)));
+        nodes.extend(tree.runs);
         TreeUpdate {
             nodes,
             tree: Some(TreeInfo::new(NodeId(0))),
@@ -394,14 +511,10 @@ mod tests {
         let screen = screen(12, 3, "日本 e\u{301}x".as_bytes());
         let text = read(&screen);
         assert_eq!(text.value(), "日本 e\u{301}x");
-        let lengths: Vec<u8> = text.rows[0]
-            .chars
-            .iter()
-            .map(|(c, _, _)| c.len() as u8)
-            .collect();
+        let lengths: Vec<usize> = text.rows[0].chars.iter().map(|c| c.len).collect();
         assert_eq!(lengths, vec![3, 3, 1, 3, 1]);
         assert_eq!(runs(&text, None)[0].character_lengths(), &[3, 3, 1, 3, 1]);
-        let columns: Vec<u16> = text.rows[0].chars.iter().map(|(_, x, _)| *x).collect();
+        let columns: Vec<u16> = text.rows[0].chars.iter().map(|c| c.col).collect();
         assert_eq!(columns, vec![0, 2, 4, 5, 6]);
         let (value, caret) = heard(&tree(&text));
         assert_eq!(value.as_deref(), Some("日本 e\u{301}x"));
@@ -504,20 +617,43 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_that_points_at_the_caret_row() {
+    fn the_caret_points_at_the_id_its_row_is_pushed_with() {
         let text = read(&screen(10, 3, b"ab\r\ncd"));
-        let ids = [NodeId(5), NodeId(6)];
+        let tree = subtree(&text, runs(&text, None), |i| NodeId(5 + i as u64));
+        let ids: Vec<NodeId> = tree.runs.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, [NodeId(5), NodeId(6)]);
         let at = TextPosition {
             node: NodeId(6),
             character_index: 2,
         };
         assert_eq!(
-            super::caret(&text, &ids),
+            tree.caret,
             Some(TextSelection {
                 anchor: at,
                 focus: at,
             })
         );
+    }
+
+    #[test]
+    fn built_runs_are_reused_until_the_text_or_the_place_changes() {
+        let place = |x: f32| {
+            Some(Cells {
+                origin: point(Pixels::from(x), Pixels::from(0.)),
+                cell_w: Pixels::from(8.),
+                line_h: Pixels::from(20.),
+                scale: 1.,
+            })
+        };
+        let first = Rc::new(text("a"));
+        let mut built = Built::default();
+        let at = |nodes: Vec<Node>| nodes[0].bounds().map(|b| b.x0);
+        assert_eq!(at(built.runs(&first, place(0.))), Some(0.));
+        assert_eq!(at(built.runs(&first, place(0.))), Some(0.));
+        // The grid moved, a split or the sidebar: the boxes move with it.
+        assert_eq!(at(built.runs(&first, place(40.))), Some(40.));
+        let second = Rc::new(text("ab"));
+        assert_eq!(built.runs(&second, place(40.))[0].value(), Some("ab"));
     }
 
     fn text(s: &str) -> ScreenText {
@@ -548,6 +684,36 @@ mod tests {
         assert_eq!(reading.next(now + READ_EVERY), Next::Read);
         reading.store(text("ab"), now + READ_EVERY);
         assert_eq!(reading.next(now + READ_EVERY), Next::Keep);
+    }
+
+    #[test]
+    fn with_no_screen_reader_a_frame_reads_nothing_and_drops_what_was_kept() {
+        let now = Instant::now();
+        let mut reading = Reading::default();
+        let (kept, _) = reading.frame(true, now, || text("a"));
+        assert!(kept.is_some());
+        let (none, redraw) = reading.frame(false, now, || panic!("read with no reader"));
+        assert_eq!((none, redraw), (None, None));
+        assert!(reading.text().is_none());
+    }
+
+    #[test]
+    fn a_change_too_soon_asks_for_one_redraw_and_reads_when_it_comes() {
+        let now = Instant::now();
+        let mut reading = Reading::default();
+        reading.frame(true, now, || text("a"));
+        let soon = now + Duration::from_millis(100);
+        reading.changed();
+        let (kept, redraw) = reading.frame(true, soon, || panic!("read too soon"));
+        assert_eq!(kept.unwrap().value(), "a");
+        assert_eq!(redraw, Some(READ_EVERY - Duration::from_millis(100)));
+        // More output before the wait is over: no second timer.
+        reading.changed();
+        let (_, again) = reading.frame(true, soon, || panic!("read too soon"));
+        assert_eq!(again, None);
+        reading.waited();
+        let (read, _) = reading.frame(true, now + READ_EVERY, || text("ab"));
+        assert_eq!(read.unwrap().value(), "ab");
     }
 
     #[test]
