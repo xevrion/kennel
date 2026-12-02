@@ -42,11 +42,24 @@ pub const ROW_GAP: f32 = S2;
 // Added to the gap where a new group starts, which indent alone does not
 // make clear at a glance: 12 px between groups in all.
 pub const GROUP_GAP: f32 = S10;
+// Added again above a folder's header that opens onto its tabs or starts a
+// group, so a long list of folders scans by its headers. A run of folded
+// folders stays as close as the rows.
+pub const FOLDER_GAP: f32 = S4;
 
 // A tab's row: one line, or two while Settings › Tabs asks for its folder,
 // branch and the rest under the name (Prefs::two_line_rows).
 pub fn row_height(two_lines: bool) -> f32 {
     if two_lines { H_TAB_ROW } else { H_TAB_ROW_ONE }
+}
+
+// The room a folder's header gets above it besides the rows' gap: none at
+// the top of the list.
+fn folder_gap(first: bool, open: bool, starts_group: bool) -> f32 {
+    match !first && (open || starts_group) {
+        true => FOLDER_GAP,
+        false => 0.,
+    }
 }
 
 pub const LIST_PAD: f32 = S4;
@@ -681,6 +694,10 @@ impl Workspace {
                 after_folder = nested || matches!(row, Row::Folder(_));
                 if starts_group {
                     top += px(GROUP_GAP);
+                }
+                if let Row::Folder(f) = row {
+                    let open = !k.folders[f].collapsed;
+                    top += px(folder_gap(top == px(LIST_PAD), open, starts_group));
                 }
                 let placed = Placed { row, top, height };
                 top += height + px(ROW_GAP);
@@ -2013,6 +2030,20 @@ mod tests {
         assert_eq!(super::row_height(false), 36.);
         assert_eq!(super::row_height(true), 52.);
         assert_eq!(super::ROW_GAP + super::GROUP_GAP, 12.);
+    }
+
+    // A folder's header has a little more room above it when it opens onto
+    // its tabs or starts a group; folded folders in a run stay close, and
+    // the first row of the list gets nothing extra.
+    #[test]
+    fn open_folders_get_room_above_and_folded_ones_stay_close() {
+        use super::{FOLDER_GAP, folder_gap};
+        assert_eq!(FOLDER_GAP, 4.);
+        assert_eq!(folder_gap(false, true, false), FOLDER_GAP);
+        assert_eq!(folder_gap(false, false, true), FOLDER_GAP);
+        assert_eq!(folder_gap(false, true, true), FOLDER_GAP);
+        assert_eq!(folder_gap(false, false, false), 0.);
+        assert_eq!(folder_gap(true, true, false), 0.);
     }
 
     #[test]

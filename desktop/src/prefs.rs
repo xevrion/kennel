@@ -579,7 +579,8 @@ pub struct Prefs {
     pub row_changes: bool,
     // Whether a tab's row in the sidebar has a second line under its name
     // with its folder, branch, memory and the rest (ui/tab_row.rs). Off, a
-    // row is one line. A file from before it has one line too.
+    // row is one line. On for a file without it, a new one or one from
+    // before the setting; a file that says false keeps one line.
     pub two_line_rows: bool,
     // When kennel last ran, as unix seconds: written with every save, read
     // at start. None until the first save, so a first run offers nothing.
@@ -745,7 +746,7 @@ impl Default for Prefs {
             elsewhere: true,
             elsewhere_open: true,
             row_changes: true,
-            two_line_rows: false,
+            two_line_rows: true,
             last_run: None,
             picked_up_on: None,
             away_brake: None,
@@ -1048,6 +1049,25 @@ mod tests {
         assert_eq!((edited.mini_x, edited.mini_y), (None, Some(16.)));
     }
 
+    // Rows have two lines in a new file and in one that doesn't say, and
+    // a file that asked for one line keeps it, through a save too.
+    #[test]
+    fn rows_have_two_lines_unless_the_file_says_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(load(tmp.path()).0.two_line_rows);
+        fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
+        assert!(load(tmp.path()).0.two_line_rows);
+        fs::write(tmp.path().join(FILE), r#"{"two_line_rows": false}"#).unwrap();
+        let one = load(tmp.path()).0;
+        assert!(!one.two_line_rows);
+        save(tmp.path(), &one).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.contains(r#""two_line_rows": false"#), "{text}");
+        assert!(!load(tmp.path()).0.two_line_rows);
+        fs::write(tmp.path().join(FILE), r#"{"two_line_rows": true}"#).unwrap();
+        assert!(load(tmp.path()).0.two_line_rows);
+    }
+
     #[test]
     fn round_trip_and_fallbacks() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1076,7 +1096,7 @@ mod tests {
             elsewhere: false,
             elsewhere_open: false,
             row_changes: false,
-            two_line_rows: true,
+            two_line_rows: false,
             last_run: Some(1_792_108_800),
             picked_up_on: Some(20_744),
             ..Prefs::default()
@@ -1116,8 +1136,8 @@ mod tests {
         assert!(load(tmp.path()).0.elsewhere_open);
         // Rows say what an agent left uncommitted.
         assert!(load(tmp.path()).0.row_changes);
-        // And rows of one line.
-        assert!(!load(tmp.path()).0.two_line_rows);
+        // And rows of two lines, as a new file has.
+        assert!(load(tmp.path()).0.two_line_rows);
         assert_eq!(load(tmp.path()).0.last_run, None);
         assert_eq!(load(tmp.path()).0.picked_up_on, None);
         // Nor brakes anything while you're away.

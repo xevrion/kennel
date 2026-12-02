@@ -21,8 +21,8 @@ use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
     BADGE_DOT, BADGE_DOT_RING, H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM,
-    ICON_XS, INSET_X, ISLAND_GAP, MEMORY_HIGH, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8,
-    S10, S12, S20, S24, Type, TypeExt, small_width, stroke, text_width,
+    ICON_XS, INSET_X, ISLAND_GAP, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12,
+    S20, S24, Type, TypeExt, small_width, stroke, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
@@ -492,7 +492,7 @@ impl Workspace {
                 let room = frame.w - px(INSET_X + S8 + S8 + taken) - lights.unwrap_or_default();
                 let memory = (self.memory(tab, cx))
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
-                    .map(|bytes| (procs::size(bytes), bytes >= MEMORY_HIGH));
+                    .map(procs::size);
                 let folder = (tab.spec.folder.as_deref())
                     .and_then(|id| self.kennel.folder(id))
                     .map(|f| f.name.clone());
@@ -573,7 +573,7 @@ impl Workspace {
             // A right click on a title bar kennel draws opens the window
             // menu the compositor's own bars have (move, resize, always on
             // top). Where the system draws the bar, it has that menu. The
-            // name, the path, the status, the memory, the marks and every
+            // name, the path, the status, the marks and every
             // button stop it, so only the header's empty parts open it.
             .when(csd && window.window_controls().window_menu, |el| {
                 el.on_mouse_down(MouseButton::Right, |e, window, _| {
@@ -945,9 +945,9 @@ struct Place<'a> {
     measure: &'a dyn Fn(&str, Type) -> f32,
     // The sidebar folder the tab is in, first in the trail.
     folder: Option<String>,
-    // The figure, and whether it is high enough to show beside the name
-    // rather than only in the path's tooltip.
-    memory: Option<(String, bool)>,
+    // The figure, for the path's tooltip: the header itself keeps to what
+    // the tab is, where and what it is doing.
+    memory: Option<String>,
     usage: Option<String>,
     // The path was just copied: the header says so where it was.
     copied: bool,
@@ -967,7 +967,7 @@ struct Place<'a> {
     held: bool,
 }
 
-// Name, path, status and memory on one line, in `room`. The path gives way
+// Name, path and status on one line, in `room`. The path gives way
 // first: whole, then only the folder it ends in, then not at all, with the
 // whole of it in a tooltip. A click copies it; a double click on
 // the name renames the tab. A claude tab's context and cost (`usage`) show
@@ -1006,13 +1006,6 @@ fn tab_heading(
         Says::Nothing => px(0.),
         Says::Word(word, _) => px(10. + S6 + text_width(word, 7.1) + S8 + S4),
     };
-    // Below MEMORY_HIGH the figure goes in the path's tooltip only.
-    let (memory, quiet_memory) = match memory {
-        Some((m, true)) => (Some(m), None),
-        Some((m, false)) => (None, Some(m)),
-        None => (None, None),
-    };
-    let memory_width = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
     // The account stays whole: it says which plan the tab spends.
     let account = account.map(|(name, tip)| (fit(&name, ACCOUNT_CHARS), tip));
     let account_width = account
@@ -1020,18 +1013,18 @@ fn tab_heading(
         .map_or(px(0.), |(name, _)| px(account_width(name)));
     // In a narrow pane the folder goes first, so the trail never runs
     // under the header's buttons.
-    let rest = name_width + account_width + px(S8) + says_width + memory_width;
+    let rest = name_width + account_width + px(S8) + says_width;
     let folder = folder.filter(|f| keeps_crumb(room, rest, f));
     let crumb_width = folder.as_ref().map_or(px(0.), |f| px(crumb_width(f)));
     let name_width = name_width + account_width + crumb_width;
     // In a narrow pane the note gives way too, after the path.
-    let note_room = room - name_width - px(S8 + DOT_W) - says_width - memory_width - px(S8);
+    let note_room = room - name_width - px(S8 + DOT_W) - says_width - px(S8);
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
     let has_note = note.is_some();
     // The note sits between dots: one after the name, and one before the
     // path when the path shows.
     let note_width = note_width.map_or(px(0.), |w| w + px(2. * DOT_W));
-    let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
+    let path_room = room - name_width - px(S8) - note_width - says_width;
     let last = tab.spec.cwd.file_name().map(|f| f.to_string_lossy());
     let shown = fit_path(&path, last.as_deref(), path_room, |text| {
         measure(text, Type::Small)
@@ -1098,20 +1091,7 @@ fn tab_heading(
                 t.text_muted
             })
             .hover(move |s| s.bg(hover))
-            .tooltip(tooltip(
-                {
-                    let copy = if shortened {
-                        format!("Copy {path}")
-                    } else {
-                        "Copy path".to_string()
-                    };
-                    match &quiet_memory {
-                        Some(m) => format!("{copy} · {m} in memory"),
-                        None => copy,
-                    }
-                },
-                None,
-            ))
+            .tooltip(tooltip(path_tip(&path, shortened, memory.as_deref()), None))
             .tooltip_show_delay(tooltip_delay())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
@@ -1204,14 +1184,20 @@ fn tab_heading(
                     .tooltip_show_delay(TOOLTIP_DELAY_STATUS),
             )
         })
-        .children(memory.map(|memory| {
-            div()
-                .flex_none()
-                .typ(Type::Caption)
-                .text_color(t.text_muted)
-                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                .child(memory)
-        }))
+}
+
+// The path's tooltip: what a click does, and how much memory the tab's
+// programs hold, which the header leaves out of its line.
+fn path_tip(path: &str, shortened: bool, memory: Option<&str>) -> String {
+    let copy = if shortened {
+        format!("Copy {path}")
+    } else {
+        "Copy path".to_string()
+    };
+    match memory {
+        Some(m) => format!("{copy} · {m} in memory"),
+        None => copy,
+    }
 }
 
 // The window buttons kennel draws under client decorations, in the order
@@ -1375,7 +1361,7 @@ fn account_width(name: &str) -> f32 {
 mod tests {
     use super::{
         BUTTONS_GAP, Button, Says, Shape, Slot, UI_AVG, account_width, buttons, fit_path,
-        keeps_crumb, says, show_sidebar_label, slot,
+        keeps_crumb, path_tip, says, show_sidebar_label, slot,
     };
     use crate::app::Status;
     use crate::ui::headless::Headless;
@@ -1575,5 +1561,27 @@ mod tests {
         // A CJK character is about a square, as wide as the widest letter.
         assert_eq!(account_width("日本語"), account_width("MWm"));
         assert!(account_width("日本語") > account_width("abcde"));
+    }
+
+    // The header's line leaves the tab's memory out; the path's tooltip
+    // has it, high or not.
+    #[test]
+    fn the_memory_is_in_the_path_tooltip_only() {
+        assert_eq!(
+            path_tip("~/Coding/kennel", false, Some("3.9 GB")),
+            "Copy path · 3.9 GB in memory"
+        );
+        assert_eq!(
+            path_tip("~/Coding/a/very/long/kennel", true, Some("420 MB")),
+            "Copy ~/Coding/a/very/long/kennel · 420 MB in memory"
+        );
+        assert_eq!(path_tip("~/web", false, None), "Copy path");
+        // Place carries the figure as text for the tooltip alone: nothing
+        // beside the name decides whether it is high enough to show.
+        let source = include_str!("pane.rs");
+        let heading = &source[source.find("fn tab_heading(").unwrap()..];
+        let heading = &heading[..heading.find("\n}\n").unwrap()];
+        assert!(!heading.contains(".child(memory)"));
+        assert!(!heading.contains("memory_width"));
     }
 }
