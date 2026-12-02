@@ -127,6 +127,14 @@ const NOTES = [
     title: "What it asks",
     text: "A waiting Claude tab says what it wants, like “Run git push --force”, when its transcript is clear.",
   },
+  {
+    title: "Done, or stopped on an error",
+    text: "A turn that finished while you looked elsewhere puts a blue dot on its row until you look. One that ends on an error says so and waits on you.",
+  },
+  {
+    title: "Two sounds of its own",
+    text: "Three rising marimba notes when a turn finishes out of sight, two when a tab needs you, the same on every system. In testing: nobody has heard Kennel play them yet.",
+  },
   { title: "Everything that happened", keys: "alt+i", text: "Every finish, question, failure and sleep, newest first." },
   {
     title: "A reminder, or a snooze",
