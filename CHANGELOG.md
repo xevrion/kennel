@@ -381,7 +381,7 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - The welcome's recent sessions show their folders in the interface's type, as the picker
   does, and a folder takes the room its title leaves instead of being cut in the middle while
   there is space. No row is highlighted until the arrow keys move into the list; `Enter`
-  still reopens the newest.
+  still reopens the newest, and a screen reader hears so on its row.
 - The new tab dialog keeps no empty line under the run choice: the note on what waking does
   grows in for a program that has one and folds away for one that doesn't.
 - The find bar's count sits right after the field instead of against the step buttons with a
