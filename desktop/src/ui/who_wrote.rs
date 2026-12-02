@@ -1149,10 +1149,10 @@ impl Workspace {
             icon_button(
                 "who-back",
                 IconName::ArrowLeft.path(),
-                "Back to the files",
+                "Back to the Files",
                 t,
             )
-            .tooltip(tooltip_keyed("Back to the files", keys::fixed("escape")))
+            .tooltip(tooltip_keyed("Back to the Files", keys::fixed("escape")))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.who_escape(window, cx);

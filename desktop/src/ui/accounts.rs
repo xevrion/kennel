@@ -365,7 +365,7 @@ pub(super) fn moved_body(n: usize, on: &str) -> String {
     }
 }
 
-// The question "Move to new folder" asks first, if any: it names only the
+// The question "Move to a New Folder…" asks first, if any: it names only the
 // tabs whose account changes, and all of `tabs` move once you say.
 pub(super) fn new_folder_ask(kennel: &mut Kennel, tabs: &[u64]) -> Option<Confirm> {
     let shifts = kennel.account_shifts(|k| {

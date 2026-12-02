@@ -1514,9 +1514,9 @@ impl Workspace {
         let list = dialog
             .listed(cx)
             .map(|listed| dialog.render_list(listed, used, &t, cx));
-        let browse = icon_button("browse", IconName::FolderOpen.path(), "Choose a folder", &t)
+        let browse = icon_button("browse", IconName::FolderOpen.path(), "Choose a Folder", &t)
             .mr(px(-S6))
-            .tooltip(tooltip("Choose a folder", None))
+            .tooltip(tooltip("Choose a Folder", None))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
         let field = input_frame_failed(&t, focused, error.is_some())
@@ -2191,7 +2191,7 @@ fn folder_use(dir: &Path, kennel: &Kennel, sessions: &[Session]) -> Option<Strin
 // A picked set, in the run choice's place: its name and tabs, a button back
 // to opening one tab, and what opening it does.
 fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
-    let what = "Open one tab instead";
+    let what = "Open One Tab Instead";
     let clear = icon_button("set-clear", IconName::Close.path(), what, t)
         .mr(px(-S6))
         .tooltip(tooltip(what, None))

@@ -1614,8 +1614,8 @@ impl Workspace {
                     .children(second)
                     .child(
                         div().absolute().top(px(S4)).right(px(S4)).child(
-                            icon_button("tip-close", IconName::Close.path(), "Got it", t)
-                                .tooltip(tooltip("Got it", None))
+                            icon_button("tip-close", IconName::Close.path(), "Got It", t)
+                                .tooltip(tooltip("Got It", None))
                                 .tooltip_show_delay(tooltip_delay())
                                 .on_click(cx.listener(|this, _, _, cx| this.dismiss_tip(cx))),
                         ),

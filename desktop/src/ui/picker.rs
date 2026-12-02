@@ -1070,11 +1070,11 @@ impl Workspace {
         let answer = icon_button(
             SharedString::from(format!("{prefix}-copy-answer")),
             "icons/copy.svg",
-            "Copy the agent's last answer",
+            "Copy the Agent's Last Answer",
             t,
         )
         .tooltip(action_tooltip(
-            "Copy the agent's last answer",
+            "Copy the Agent's Last Answer",
             "copy-answer",
         ))
         .tooltip_show_delay(tooltip_delay())

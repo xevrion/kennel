@@ -190,6 +190,10 @@ Every change you can see or feel in Kennel, newest first. The format follows
   use Title Case too ("Set a Brake", "Stop at 20% of My Weekly Window", "Undo Changes…",
   "Close Tab"), while the lines that only say where things stand stay sentences ("Brakes show
   once this account's limits are known"). A snooze reads "Snooze for 30 Minutes".
+- The last buttons still in sentence case are in Title Case too: the icon buttons' names
+  and tooltips ("Close Tab" on a tab row, "Close Pane", "Copy Path", "Hide Sidebar", "Your
+  Sessions", "Got It") and the library's day choices ("7 Days"). A folder made by "Move to a
+  New Folder…" is named "New Folder"; folders you already have keep their names.
 - Tabs you pick to act on together are marked in a quiet grey with an edge in Kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays
