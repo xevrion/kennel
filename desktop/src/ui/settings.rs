@@ -249,7 +249,7 @@ enum Setting {
 
 // Which pop-up list is open: the terminal's fonts, the agents to add, or
 // what new tabs run once there are more than SEGMENTS_MAX to pick from.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum PopupList {
     Font,
     Agents,
@@ -1031,6 +1031,20 @@ impl SettingsPage {
 fn landing(first: bool, top: f32, max: f32) -> f32 {
     let gap = if first { 0. } else { SECTION_GAP };
     (PANE_TOP - gap - top).max(-max).min(0.)
+}
+
+// How far Done moves in from the right edge of the header's column, in
+// an island `island` wide over a column `inner` wide, to keep S8 clear of
+// window buttons `buttons` wide that kennel draws at the header's end
+// (S8 in from it). Nothing while the column ends short of them, so on a
+// wide window Done stays in line with the cards' controls.
+fn done_clear(island: f32, inner: f32, buttons: f32) -> f32 {
+    if buttons <= 0. {
+        return 0.;
+    }
+    let done_end = (island + inner) / 2. - INSET_X;
+    let room = island - S8 - buttons - S8;
+    (done_end - room).max(0.)
 }
 
 // Each block of the page says where it is, so the block holding the keys
@@ -1873,7 +1887,16 @@ impl Workspace {
         let title_bar = csd || self.title_inset > Pixels::ZERO;
         // Only where kennel draws the window's buttons itself.
         let caption = &self.caption;
-        let (start, end) = (caption.start.clone(), caption.end.clone());
+        #[allow(unused_mut)]
+        let (start, mut end) = (caption.start.clone(), caption.end.clone());
+        #[cfg(debug_assertions)]
+        if end.is_empty() && super::demo::CAPTION_END.load(std::sync::atomic::Ordering::Relaxed) {
+            end = vec![
+                WindowButton::Minimize,
+                WindowButton::Maximize,
+                WindowButton::Close,
+            ];
+        }
         // The nav's top is the title bar, with the system's window buttons
         // (the Mac's traffic lights, or those kennel draws) where the
         // sidebar's header has them.
@@ -1936,18 +1959,16 @@ impl Workspace {
         // on the cards, and the way out on its right edge, in line with the
         // cards' controls, where a desktop's own settings keep it. Window
         // buttons kennel draws on the right keep their place at the
-        // header's end, and the column keeps clear of them on both sides,
-        // so it stays centred over the pane's.
-        let clear = match end.is_empty() {
-            true => PAGE_X,
-            false => PAGE_X.max(window_buttons_width(end.len()) + 2. * S8),
-        };
+        // header's end, and only Done moves in, when the window is narrow
+        // enough that it would reach them.
+        let clear = done_clear(island, inner, window_buttons_width(end.len()));
+        let done = done.mr(px(clear));
         let column = div()
             .absolute()
             .inset_0()
             .flex()
             .justify_center()
-            .px(px(clear))
+            .px(px(PAGE_X))
             .child(
                 div()
                     .flex()
@@ -2379,6 +2400,13 @@ impl Workspace {
             .typ(Type::Title)
             .text_color(t.text_primary)
             .child(section.label());
+        // The tests read where each title was laid out.
+        #[cfg(test)]
+        let heading = heading.on_children_prepainted(move |bounds, _, _| {
+            if let Some(title) = bounds.first() {
+                tests::drew_title(section, title.top());
+            }
+        });
         heading.into_any_element()
     }
 
@@ -3165,6 +3193,18 @@ impl Workspace {
     #[cfg(debug_assertions)]
     pub(super) fn open_agent_list(&mut self, cx: &mut Context<Workspace>) {
         self.open_list(PopupList::Agents, 0, cx);
+    }
+
+    // "New tabs run"'s list, on the program in use, for the demo steps.
+    // Drawn only with an agent of your own beside Claude, Codex and a shell.
+    #[cfg(debug_assertions)]
+    pub(super) fn open_programs_list(&mut self, cx: &mut Context<Workspace>) {
+        let default = self.default_program();
+        let now = Program::all(&self.kennel.agents)
+            .iter()
+            .position(|p| *p == default)
+            .unwrap_or(0);
+        self.open_list(PopupList::Programs, now, cx);
     }
 
     // Where the font in use is in its list, for the demo steps.
@@ -4266,7 +4306,7 @@ fn theme_card(
                 .child(div().truncate().child(p.name)),
         )
         .when(chosen, |el| {
-            el.child(focus_ring_at(R_MD, S4, t.border_strong)).child(
+            el.child(focus_ring_at(R_MD, S4, t.text_muted)).child(
                 div()
                     .absolute()
                     .top(px(S10))
@@ -4293,10 +4333,18 @@ fn theme_card(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
+    use gpui_kit::Pixels;
+    use kennel::agents::Program;
+
+    use super::super::headless::Headless;
+    use super::super::workspace::Overlay;
     use super::Prefs;
     use super::{
-        ENTRIES, PALETTES, PANE_TOP, S16, SECTION_GAP, SWITCHES, Section, Setting, THEME_DARK,
-        THEME_LIGHT, galleries, in_view, landing, lines_label, moved, picked, short_credit,
+        ENTRIES, INSET_X, PALETTES, PANE_TOP, PopupList, S8, SEGMENTS_MAX, SWITCHES, Section,
+        Setting, THEME_DARK, THEME_LIGHT, done_clear, galleries, in_view, landing, lines_label,
+        moved, picked, short_credit,
     };
 
     #[test]
@@ -4392,8 +4440,9 @@ mod tests {
     }
 
     // The picked theme's marks are neutral, and they show in every theme:
-    // the check reads on its knob, and the ring round the card stands off
-    // the page as a row's edge does (theme.rs holds border_strong to that).
+    // the check reads on its knob, and the ring round the card, the mark
+    // that says which card is picked, stands off the page by the 3:1 a
+    // state's mark needs (WCAG 1.4.11).
     #[test]
     fn the_picked_themes_ring_and_check_show_in_every_theme() {
         use super::super::color::{contrast, over};
@@ -4401,27 +4450,157 @@ mod tests {
             let t = super::theme::derive(p, None);
             let check = contrast(t.text_primary, t.knob);
             assert!(check >= 4.5, "{}: check on its knob {check:.2}", p.id);
-            let ring = contrast(over(t.border_strong, t.bg_pane), t.bg_pane);
-            assert!(ring > 1.3, "{}: ring on the page {ring:.2}", p.id);
+            let ring = contrast(over(t.text_muted, t.bg_pane), t.bg_pane);
+            assert!(ring >= 3., "{}: ring on the page {ring:.2}", p.id);
         }
     }
 
-    // A jump to the first section, from anywhere, puts the page back at
-    // its top, and one to any other lands its title as high as the first
-    // one's: the nav moving from one to the next doesn't nudge the title.
+    // A jump to the first section puts the page back at its top, and near
+    // the page's end the pane goes only as far as it can.
+    #[test]
+    fn a_jump_keeps_within_the_pages_ends() {
+        assert_eq!(landing(true, PANE_TOP, 10_000.), 0.);
+        assert_eq!(landing(false, 2689., 900.), -900.);
+    }
+
+    thread_local! {
+        static TITLES: RefCell<Vec<(Section, Pixels)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    // Where a section's title was last laid out (section_heading).
+    pub(super) fn drew_title(section: Section, top: Pixels) {
+        TITLES.with(|titles| {
+            let mut titles = titles.borrow_mut();
+            titles.retain(|(s, _)| *s != section);
+            titles.push((section, top));
+        });
+    }
+
+    fn title_top(section: Section) -> Option<Pixels> {
+        TITLES.with(|titles| {
+            let titles = titles.borrow();
+            titles.iter().find(|(s, _)| *s == section).map(|(_, y)| *y)
+        })
+    }
+
+    fn pane_top(h: &mut Headless) -> Pixels {
+        h.read(|this, _, _| match &this.overlay {
+            Some(Overlay::Settings(page)) => page.scroll.bounds().top(),
+            _ => panic!("settings closed"),
+        })
+    }
+
+    // Each section picked in the nav, in any order and back to the first,
+    // lands its title, as it is laid out, at one height under the pane's
+    // top.
     #[test]
     fn every_section_title_lands_at_one_height() {
-        let title = |first: bool, top: f32| {
-            let above = if first { S16 } else { S16 + SECTION_GAP };
-            top + landing(first, top, 10_000.) + above
-        };
-        assert_eq!(landing(true, PANE_TOP, 10_000.), 0.);
-        let at_top = title(true, PANE_TOP);
-        for top in [400., 1890., 2689.] {
-            assert_eq!(title(false, top), at_top);
+        let mut h = Headless::new();
+        h.steps("settings");
+        h.window.draw();
+        let mut seen = Vec::new();
+        for section in [
+            Section::Tabs,
+            Section::Appearance,
+            Section::Terminal,
+            Section::Notifications,
+            Section::Appearance,
+        ] {
+            h.window
+                .update(|this, window, cx| this.settings_nav(section, window, cx));
+            h.window.draw();
+            h.window.draw();
+            let top = title_top(section).expect("the title was drawn") - pane_top(&mut h);
+            seen.push((section, f32::from(top)));
         }
-        // Near the page's end the pane goes only as far as it can.
-        assert_eq!(landing(false, 2689., 900.), -900.);
+        let first = seen[0].1;
+        assert!(first > 0., "{seen:?}");
+        for (section, top) in &seen {
+            assert!((top - first).abs() < 0.5, "{section:?}: {seen:?}");
+        }
+    }
+
+    // Done keeps clear of window buttons on the right only when the
+    // window is narrow enough that it would reach them.
+    #[test]
+    fn done_moves_in_only_when_it_would_reach_the_window_buttons() {
+        let buttons = 100.;
+        // No buttons, or a wide window: in line with the cards' controls.
+        assert_eq!(done_clear(900., 800., 0.), 0.);
+        assert_eq!(done_clear(1700., 800., buttons), 0.);
+        // Narrow: Done ends S8 short of the buttons.
+        let (island, inner) = (900., 800.);
+        let clear = done_clear(island, inner, buttons);
+        assert!(clear > 0.);
+        let done_end = (island + inner) / 2. - INSET_X - clear;
+        assert_eq!(done_end, island - S8 - buttons - S8);
+    }
+
+    fn list(h: &mut Headless) -> Option<(usize, PopupList)> {
+        h.read(|this, _, _| match &this.overlay {
+            Some(Overlay::Settings(page)) => page.popup.map(|at| (at, page.popup_list)),
+            _ => None,
+        })
+    }
+
+    // Claude, Codex and a shell are a segmented choice; with an agent of
+    // your own "New tabs run" is a pop-up list: the arrows keep to its
+    // lines, enter picks one and saves it, esc and a click close it.
+    #[test]
+    fn new_tabs_run_is_a_list_once_you_add_an_agent() {
+        let mut h = Headless::new();
+        h.steps("settings");
+        let round = h.round("tab", 400);
+        assert!(!round.iter().any(|f| f == "control:New tabs run"));
+        assert!(round.iter().any(|f| f == "control:Claude"), "{round:?}");
+
+        h.steps("presets=gemini");
+        let all = h.read(|this, _, _| Program::all(&this.kennel.agents).len());
+        assert_eq!(all, SEGMENTS_MAX + 1);
+        h.tab_to("control:New tabs run");
+        assert_eq!(list(&mut h), None);
+        h.press("space");
+        assert_eq!(list(&mut h), Some((0, PopupList::Programs)));
+        h.press("up");
+        assert_eq!(list(&mut h), Some((0, PopupList::Programs)));
+        for _ in 0..all + 2 {
+            h.press("down");
+        }
+        assert_eq!(list(&mut h), Some((all - 1, PopupList::Programs)));
+        h.press("enter");
+        assert_eq!(list(&mut h), None);
+        let agent = h.read(|this, _, _| this.prefs.agent.clone());
+        assert_eq!(agent.as_deref(), Some("gemini"));
+        // Saved to desktop.json, which is written off the window's thread.
+        let dir = h.read(|this, _, _| this.kennel.state_dir().to_path_buf());
+        let mut saved = None;
+        for _ in 0..200 {
+            saved = crate::prefs::load(&dir).0.agent;
+            if saved.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(saved.as_deref(), Some("gemini"));
+
+        // Esc closes the list and leaves the page and the button.
+        h.press("space");
+        assert_eq!(list(&mut h), Some((all - 1, PopupList::Programs)));
+        h.press("escape");
+        assert_eq!(list(&mut h), None);
+        assert!(h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Settings(_)))));
+        assert_eq!(h.focused(), "control:New tabs run");
+
+        // A click on a line picks it as enter does: Codex, a builtin.
+        h.press("space");
+        h.window
+            .update(|this, window, cx| this.popup_pick(1, window, cx));
+        h.window.draw();
+        assert_eq!(list(&mut h), None);
+        let (provider, agent) =
+            h.read(|this, _, _| (this.prefs.provider, this.prefs.agent.clone()));
+        assert_eq!(Program::Builtin(provider), Program::all(&[])[1]);
+        assert_eq!(agent, None);
     }
 
     #[test]

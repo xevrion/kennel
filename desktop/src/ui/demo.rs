@@ -20,6 +20,10 @@ pub static DROP_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 pub static BACKGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // The front step's switch, read by the workspace as it renders.
 pub static FRONT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// The caption-end step's switch: settings draws a minimize, maximize and
+// close button at its header's end, as Kennel does where it draws them on
+// the right, so a Mac can shoot that header.
+pub static CAPTION_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // Set by drag-over-folder: the sidebar keeps a drag no pointer is making.
 pub static HOLD_DRAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1164,6 +1168,8 @@ impl Workspace {
             // another app is in front, so a screenshot taken in the
             // background shows the focus ring as the keys would.
             "front" => FRONT.store(true, std::sync::atomic::Ordering::Relaxed),
+            // caption-end draws window buttons at the settings header's end.
+            "caption-end" => CAPTION_END.store(true, std::sync::atomic::Ordering::Relaxed),
             // Closes the open overlay the way esc does.
             "dismiss" => self.close_overlay(window, cx),
             // Answers the open confirm dialog, as y and n do.
@@ -1361,6 +1367,10 @@ impl Workspace {
             },
             // agent-list opens the list under Agents' add button.
             "agent-list" => self.open_agent_list(cx),
+            // programs-list opens "New tabs run"'s list, which is drawn once
+            // there is an agent of your own (presets=gemini); font-list=down,
+            // up, enter or esc work on it too.
+            "programs-list" => self.open_programs_list(cx),
             // font-list opens the terminal font's list in settings, on the
             // font in use, as a press on its button does; font-list=down,
             // up, enter or esc are those keys on it.

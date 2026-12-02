@@ -440,6 +440,15 @@ commit once it lands and is tried on a real screen.
       entry goes. The check doesn't see a literal inside arithmetic
       (`px(10. + S6)`) or a size constant a view defines for itself.
 
+- [ ] **"New tabs run" pop-up shows no logo when closed** (S, 2026-12-02,
+      `r2-settings-page`). With an agent of your own it is a pop-up button
+      whose closed face names the program in use with no mark, while its
+      list and the segments it replaces show one. `controls::popup_button`
+      needs a leading mark slot (round 2's controls.rs follow-up). Crossing
+      SEGMENTS_MAX either way also leaves `SlideKey::Program`'s thumb where
+      it was, so going back to segments can glide from a stale segment;
+      fx needs a way to forget one key's thumb.
+
 - [ ] **Agent logos** (S, 2026-11-30, `agent-icons`). Each tab shows its
       agent's logo (`ui/logos.rs`, `assets/logos/`, credits in
       `assets/logos/THIRD_PARTY.md`), before its name in the sidebar, the
