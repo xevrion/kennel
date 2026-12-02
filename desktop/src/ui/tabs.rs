@@ -1837,7 +1837,7 @@ mod tests {
             let rest = &text[at..];
             rest[..rest.find("\n    }\n").unwrap()].to_string()
         };
-        // A tab handed on with "Continue in…" starts like any new tab,
+        // A tab handed on with "Continue In…" starts like any new tab,
         // through start and so through begin (ui/hand_off.rs): the new tab
         // dialog makes it with create, never a worktree
         // (NewTab::can_worktree).

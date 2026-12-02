@@ -716,8 +716,8 @@ impl Workspace {
         let order = drawn_buttons(split, toggle.is_some());
         let drawn = self.more_button.clone();
         let closes = self.panes.closes.clone();
-        // The more button is the one its menu opens under. Open in editor
-        // is in it, under Working folder, and on its key.
+        // The more button is the one its menu opens under. Open in Editor
+        // is in it, under Working Folder, and on its key.
         div()
             .flex()
             .flex_none()
@@ -1417,7 +1417,7 @@ mod tests {
         }
     }
 
-    // No Open in editor; the close button only in a split.
+    // No Open in Editor; the close button only in a split.
     #[test]
     fn the_header_has_sleep_more_and_in_a_split_close() {
         assert_eq!(buttons(false), [Button::Toggle, Button::More]);

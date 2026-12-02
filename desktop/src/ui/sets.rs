@@ -120,7 +120,7 @@ impl Workspace {
             .collect()
     }
 
-    // "Save tabs as a set…" from a folder's menu: asks only for the name,
+    // "Save Tabs as a Set…" from a folder's menu: asks only for the name,
     // which starts as the folder's.
     pub(super) fn open_save_set(
         &mut self,
@@ -227,7 +227,7 @@ impl Workspace {
         }
     }
 
-    // "Delete set…", from a folder's menu or the settings, after a question.
+    // "Delete Set…", from a folder's menu or the settings, after a question.
     pub(super) fn ask_delete_set(
         &mut self,
         name: String,

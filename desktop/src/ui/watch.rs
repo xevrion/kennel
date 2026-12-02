@@ -1,4 +1,4 @@
-// Watching a tab for some text: "Notify me when it prints…" in the tab's
+// Watching a tab for some text: "Notify Me When It Prints…" in the tab's
 // menu, or its key, asks for the text, and the tab's terminal reads new
 // output for it (kennel::watch). A match is one notification, or a toast
 // when no notification goes, and a line in the inbox; then the watch ends,

@@ -53,7 +53,7 @@ enum Item {
     TakeOut,
     // The tab's timeline, to undo what an agent did.
     Timeline,
-    // "Continue in...": the session in a new tab of another agent or
+    // "Continue In…": the session in a new tab of another agent or
     // account (ui/hand_off.rs).
     HandOff,
     // "Session", which opens as a submenu: handing the session on, its
@@ -152,7 +152,7 @@ enum Item {
     // "View", which opens as a submenu: the split (ui/panes.rs) and
     // resetting the terminal.
     ViewMenu,
-    // "Working folder", which opens as a submenu: the tab's folder on
+    // "Working Folder", which opens as a submenu: the tab's folder on
     // disk, opened, copied, and its worktrees.
     DiskMenu,
     // Workspaces (ui/workspaces.rs), under "Move": each other one by its
@@ -181,7 +181,7 @@ enum Item {
 pub(super) const MENU_WIDTH: f32 = 256.;
 const SUB_WIDTH: f32 = 224.;
 // The tab menu's brake item, which the brake tip names (onboarding.rs).
-pub(super) const SET_A_BRAKE: &str = "Set a brake";
+pub(super) const SET_A_BRAKE: &str = "Set a Brake";
 // The widest they grow to fit their lines, which cut off past it: an
 // earlier session's title and age would otherwise run the submenu off the
 // window (see sub_side).
@@ -204,89 +204,89 @@ impl Item {
         match self {
             Item::Rename => "Rename".into(),
             Item::CompareRace => "Compare".into(),
-            Item::TidyRace => "Remove the other worktrees…".into(),
+            Item::TidyRace => "Remove the Other Worktrees…".into(),
             Item::Sleep => "Sleep".into(),
             Item::Wake => "Wake".into(),
-            Item::NewSession => "Start a new session".into(),
-            Item::MoveUp | Item::FolderUp => "Move up".into(),
-            Item::MoveDown | Item::FolderDown => "Move down".into(),
+            Item::NewSession => "Start a New Session".into(),
+            Item::MoveUp | Item::FolderUp => "Move Up".into(),
+            Item::MoveDown | Item::FolderDown => "Move Down".into(),
             Item::MoveTo(i) if sub => format!("{}{}", inset(i), fit(folder(i), 24)),
             Item::MoveTo(i) => format!("Move to {}", fit(folder(i), 24)),
-            Item::MoveToNew if sub => "New folder…".into(),
-            Item::MoveToNew => "Move to a new folder…".into(),
+            Item::MoveToNew if sub => "New Folder…".into(),
+            Item::MoveToNew => "Move to a New Folder…".into(),
             Item::MoveMenu => "Move".into(),
-            Item::TakeOut => "Take out of the folder".into(),
-            Item::Timeline => "Undo changes…".into(),
-            Item::HandOff => "Continue in…".into(),
+            Item::TakeOut => "Take Out of the Folder".into(),
+            Item::Timeline => "Undo Changes…".into(),
+            Item::HandOff => "Continue In…".into(),
             Item::SessionMenu => "Session".into(),
             // The session's own title, with when it ended and its turns
             // beside it (earlier_lines).
             Item::EarlierAt(_) => String::new(),
-            Item::EarlierFork(false) => "Fork instead".into(),
-            Item::EarlierFork(true) => "Resume instead".into(),
+            Item::EarlierFork(false) => "Fork Instead".into(),
+            Item::EarlierFork(true) => "Resume Instead".into(),
             Item::EarlierReading => "Reading…".into(),
             Item::EarlierNone => "No earlier sessions".into(),
-            Item::PromptsMenu => "Type a saved prompt".into(),
+            Item::PromptsMenu => "Type a Saved Prompt".into(),
             // The prompt itself (prompt_lines).
             Item::PromptAt(_) => String::new(),
             Item::PromptsNone => "No saved prompts".into(),
-            Item::PromptsManage => "Edit saved prompts…".into(),
-            Item::CopyAnswer => "Copy last answer".into(),
-            Item::OpenInEditor => "Open in editor".into(),
+            Item::PromptsManage => "Edit Saved Prompts…".into(),
+            Item::CopyAnswer => "Copy Last Answer".into(),
+            Item::OpenInEditor => "Open in Editor".into(),
             Item::OpenFolder => crate::platform::show_folder(crate::platform::SYSTEM)
-                .unwrap_or("Open folder")
+                .unwrap_or("Open Folder")
                 .into(),
-            Item::CopyPath => "Copy folder path".into(),
-            Item::CopyResume => "Copy resume command".into(),
-            Item::NewWorktreeTab => "New tab in a worktree…".into(),
-            Item::RemoveWorktree => "Remove worktree…".into(),
-            Item::Close => "Close tab".into(),
-            Item::NewTabHere => "New tab in this folder…".into(),
-            Item::NewTab => "New tab…".into(),
-            Item::NewFolder => "New folder".into(),
+            Item::CopyPath => "Copy Folder Path".into(),
+            Item::CopyResume => "Copy Resume Command".into(),
+            Item::NewWorktreeTab => "New Tab in a Worktree…".into(),
+            Item::RemoveWorktree => "Remove Worktree…".into(),
+            Item::Close => "Close Tab".into(),
+            Item::NewTabHere => "New Tab in This Folder…".into(),
+            Item::NewTab => "New Tab…".into(),
+            Item::NewFolder => "New Folder".into(),
             Item::Account => "Account…".into(),
-            Item::Environment => "Folder environment…".into(),
+            Item::Environment => "Folder Environment…".into(),
             Item::Fold => "Collapse".into(),
             Item::Unfold => "Expand".into(),
-            Item::DeleteFolder => "Delete folder, keep its tabs".into(),
-            Item::SaveSet => "Save tabs as a set…".into(),
-            Item::DeleteSet => "Delete set…".into(),
-            Item::AddNote => "Add a note…".into(),
-            Item::EditNote => "Edit the note…".into(),
-            Item::Pin => "Pin to the top".into(),
+            Item::DeleteFolder => "Delete Folder, Keep Its Tabs".into(),
+            Item::SaveSet => "Save Tabs as a Set…".into(),
+            Item::DeleteSet => "Delete Set…".into(),
+            Item::AddNote => "Add a Note…".into(),
+            Item::EditNote => "Edit the Note…".into(),
+            Item::Pin => "Pin to the Top".into(),
             Item::Unpin => "Unpin".into(),
             Item::SleepTabs(n) => format!("Sleep {}", tabs(n)),
             Item::WakeTabs(n) => format!("Wake {}", tabs(n)),
             Item::CloseTabs(n) => format!("Close {}", tabs(n)),
             Item::OpenFile => "Open".into(),
             Item::RevealFile => crate::platform::show_file(crate::platform::SYSTEM).into(),
-            Item::WhoWrote => "Who wrote this?".into(),
-            Item::CopyFilePath => "Copy path".into(),
+            Item::WhoWrote => "Who Wrote This?".into(),
+            Item::CopyFilePath => "Copy Path".into(),
             Item::BrakeMenu(None) => SET_A_BRAKE.into(),
-            Item::BrakeMenu(Some(brake)) => brake::label(brake),
+            Item::BrakeMenu(Some(brake)) => brake::menu_label(brake),
             Item::BrakeAt(Brake { at, window }) => {
-                format!("Stop at {at}% of my {} window", brake::window_name(window))
+                format!("Stop at {at}% of My {} Window", brake::window_title(window))
             }
-            Item::BrakeOff => "No brake".into(),
+            Item::BrakeOff => "No Brake".into(),
             Item::BrakeWaiting => "Brakes show once this account's limits are known".into(),
             Item::BrakeNoWindow => "This account has no 5-hour or weekly window".into(),
             Item::BrakeMissing(window) => format!("Can't stop it: {}", brake::missing(window)),
             Item::NotifyMenu(_) => "Notifications".into(),
             Item::SnoozeFor(i) => match attention::SNOOZES.get(i).map(|d| d.as_secs() / 60) {
-                Some(60) => "Snooze for 1 hour".into(),
-                Some(minutes) => format!("Snooze for {minutes} min"),
+                Some(60) => "Snooze for 1 Hour".into(),
+                Some(minutes) => format!("Snooze for {minutes} Minutes"),
                 None => String::new(),
             },
-            Item::SnoozeOpened => "Snooze until I open it".into(),
-            Item::SnoozeOff => "Stop snoozing".into(),
-            Item::Watch(false) => "Notify me when it prints…".into(),
-            Item::Watch(true) => "Change what it watches for…".into(),
-            Item::Unwatch => "Stop watching".into(),
-            Item::ResetTerminal => "Reset terminal".into(),
-            Item::SplitHere(false) => "Split right…".into(),
-            Item::SplitHere(true) => "Split down…".into(),
-            Item::ShowBeside(false) => "Show to the right".into(),
-            Item::ShowBeside(true) => "Show below".into(),
+            Item::SnoozeOpened => "Snooze Until I Open It".into(),
+            Item::SnoozeOff => "Stop Snoozing".into(),
+            Item::Watch(false) => "Notify Me When It Prints…".into(),
+            Item::Watch(true) => "Change What It Watches For…".into(),
+            Item::Unwatch => "Stop Watching".into(),
+            Item::ResetTerminal => "Reset Terminal".into(),
+            Item::SplitHere(false) => "Split Right…".into(),
+            Item::SplitHere(true) => "Split Down…".into(),
+            Item::ShowBeside(false) => "Show to the Right".into(),
+            Item::ShowBeside(true) => "Show Below".into(),
             Item::SwapWith(place) => {
                 let name = (kennel.shown())
                     .and_then(|l| l.shown.get(place).copied())
@@ -294,11 +294,11 @@ impl Item {
                     .unwrap_or_default();
                 format!("Swap with {}", fit(&name, 24))
             }
-            Item::Zoom(false) => "Show only this pane".into(),
-            Item::Zoom(true) => "Show every pane".into(),
-            Item::ClosePane => "Close pane".into(),
+            Item::Zoom(false) => "Show Only This Pane".into(),
+            Item::Zoom(true) => "Show Every Pane".into(),
+            Item::ClosePane => "Close Pane".into(),
             Item::ViewMenu => "View".into(),
-            Item::DiskMenu => "Working folder".into(),
+            Item::DiskMenu => "Working Folder".into(),
             // One on another account says which.
             Item::SpaceTo(i) => {
                 let name = kennel.spaces.get(i).map_or("", |s| s.name.as_str());
@@ -307,8 +307,8 @@ impl Item {
                     None => fit(name, 24),
                 }
             }
-            Item::SpaceNew if sub => "New workspace…".into(),
-            Item::SpaceNew => "Move to a new workspace…".into(),
+            Item::SpaceNew if sub => "New Workspace…".into(),
+            Item::SpaceNew => "Move to a New Workspace…".into(),
             Item::AccountMenu => "Account".into(),
             Item::AccountOn(id) => match kennel.by_id(id).and_then(|t| kennel.tab_account(t)) {
                 Some(label) => format!("On {}", fit(&label.name, 24)),
@@ -318,9 +318,9 @@ impl Item {
             Item::RunOn(id, i) => format!("Run on {}", other_name(kennel, id, i)),
             Item::ResumeOn(id) => match kennel.resume_account(id) {
                 Some(other) => format!("Resume on {}", fit(&other.name, 24)),
-                None => "Resume on its account".into(),
+                None => "Resume on Its Account".into(),
             },
-            Item::NewTabOn(id, i) => format!("New tab on {}", other_name(kennel, id, i)),
+            Item::NewTabOn(id, i) => format!("New Tab on {}", other_name(kennel, id, i)),
             Item::AccountPlace(id) => {
                 let source = (kennel.by_id(id)).map(|t| super::account_menu::source(kennel, t));
                 let name = (source.as_ref())
@@ -328,9 +328,9 @@ impl Item {
                     .unwrap_or_default();
                 match source {
                     Some(super::account_menu::Source::Folder(_)) => {
-                        format!("Move {name} to another account…")
+                        format!("Move {name} to Another Account…")
                     }
-                    _ => format!("Put {name} on another account…"),
+                    _ => format!("Put {name} on Another Account…"),
                 }
             }
             Item::FollowPlace(id) => {
@@ -340,7 +340,7 @@ impl Item {
                     .map(|f| fit(&f.name, 20))
                     .or_else(|| kennel.spaces.get(kennel.space).map(|s| fit(&s.name, 20)))
                     .unwrap_or_default();
-                format!("Follow {name}'s account")
+                format!("Follow {name}'s Account")
             }
         }
     }
@@ -540,11 +540,11 @@ fn account_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     entries
 }
 
-// "1 tab", "3 tabs".
+// "1 Tab", "3 Tabs", in the menu's Title Case.
 fn tabs(n: usize) -> String {
     match n {
-        1 => "1 tab".into(),
-        n => format!("{n} tabs"),
+        1 => "1 Tab".into(),
+        n => format!("{n} Tabs"),
     }
 }
 
@@ -1054,7 +1054,7 @@ pub struct Menu {
     sub_bounds: SubBounds,
     crossing: Option<usize>,
     _rest: Task<()>,
-    // "Fork instead" was picked under "Session": its earlier sessions fork.
+    // "Fork Instead" was picked under "Session": its earlier sessions fork.
     earlier_fork: bool,
     // Reading the tab's earlier sessions, from when the menu opened
     // (Workspace::read_earlier).
@@ -1062,7 +1062,7 @@ pub struct Menu {
     // The saved prompts as they were when the menu opened (open_overlay).
     pub(super) prompts: Vec<SavedPrompt>,
     // Whether undo keeps copies, as the settings said when the menu opened
-    // (open_overlay): a tab's menu offers "Undo changes…" only then.
+    // (open_overlay): a tab's menu offers "Undo Changes…" only then.
     pub(super) undo: bool,
     // The windows the tab's account reports, which its brake can go by,
     // as kennel knew them when the menu opened (open_overlay); None until
@@ -1653,7 +1653,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        // "Fork instead" turns the earlier sessions' lines into forks, and
+        // "Fork Instead" turns the earlier sessions' lines into forks, and
         // back, with the submenu still open.
         if let Some((Item::EarlierFork(fork), _)) = item {
             menu.earlier_fork = !fork;
@@ -2727,7 +2727,7 @@ mod tests {
     fn stops(window: &str) -> Vec<(String, bool)> {
         [10, 20, 30, 50, 75]
             .iter()
-            .map(|at| (format!("Stop at {at}% of my {window} window"), true))
+            .map(|at| (format!("Stop at {at}% of My {window} Window"), true))
             .collect()
     }
 
@@ -2736,17 +2736,17 @@ mod tests {
     #[test]
     fn a_weekly_only_account_is_offered_only_weekly_brakes() {
         let weekly = [BrakeWindow::Weekly];
-        assert_eq!(brake_lines(None, Some(&weekly)), stops("weekly"));
+        assert_eq!(brake_lines(None, Some(&weekly)), stops("Weekly"));
     }
 
     // Both windows: the 5-hour choices, a pause, then the weekly ones; the
-    // brake the tab has is left out, and "No brake" ends the list.
+    // brake the tab has is left out, and "No Brake" ends the list.
     #[test]
     fn an_account_with_both_windows_is_offered_both() {
         let both = [BrakeWindow::FiveHour, BrakeWindow::Weekly];
-        let mut want = stops("5-hour");
+        let mut want = stops("5-Hour");
         want.push(("-".into(), false));
-        want.extend(stops("weekly"));
+        want.extend(stops("Weekly"));
         assert_eq!(brake_lines(None, Some(&both)), want);
         let now = Brake {
             at: 30,
@@ -2756,17 +2756,17 @@ mod tests {
         assert!(
             !lines
                 .iter()
-                .any(|(l, _)| l == "Stop at 30% of my weekly window")
+                .any(|(l, _)| l == "Stop at 30% of My Weekly Window")
         );
         assert!(
             lines
                 .iter()
-                .any(|(l, _)| l == "Stop at 30% of my 5-hour window")
+                .any(|(l, _)| l == "Stop at 30% of My 5-Hour Window")
         );
-        assert_eq!(lines.last(), Some(&("No brake".into(), true)));
+        assert_eq!(lines.last(), Some(&("No Brake".into(), true)));
         assert_eq!(
             Item::BrakeMenu(Some(now)).label(&kennel(), false),
-            "Brake at 30% · weekly"
+            "Brake at 30% · Weekly"
         );
     }
 
@@ -2781,7 +2781,7 @@ mod tests {
         )];
         assert_eq!(brake_lines(None, None), waiting);
         let mut with_one = waiting.clone();
-        with_one.extend([("-".into(), false), ("No brake".into(), true)]);
+        with_one.extend([("-".into(), false), ("No Brake".into(), true)]);
         assert_eq!(brake_lines(Some(Brake::five_hour(20)), None), with_one);
         // Figures, but for no window a brake can go by.
         assert_eq!(
@@ -2797,7 +2797,7 @@ mod tests {
 
     // A 5-hour brake kept in tabs.json on an account that reports only a
     // week stays as it was, says it can't stop the tab, and the weekly
-    // choices and "No brake" are there to change it.
+    // choices and "No Brake" are there to change it.
     #[test]
     fn a_saved_five_hour_brake_on_a_weekly_only_account_says_it_cant_stop_it() {
         let saved = Brake::five_hour(20);
@@ -2809,12 +2809,12 @@ mod tests {
             ),
             ("-".into(), false),
         ];
-        want.extend(stops("weekly"));
-        want.extend([("-".into(), false), ("No brake".into(), true)]);
+        want.extend(stops("Weekly"));
+        want.extend([("-".into(), false), ("No Brake".into(), true)]);
         assert_eq!(lines, want);
         assert_eq!(
             Item::BrakeMenu(Some(saved)).label(&kennel(), false),
-            "Brake at 20% · 5-hour"
+            "Brake at 20% · 5-Hour"
         );
         assert!(Item::BrakeMissing(BrakeWindow::FiveHour).says_where());
     }
@@ -2857,7 +2857,7 @@ mod tests {
             .flatten()
             .map(|(item, _)| item.label(&kennel, false))
             .collect();
-        assert_eq!(labels, ["New tab…", "New folder"]);
+        assert_eq!(labels, ["New Tab…", "New Folder"]);
         assert!(
             entries
                 .iter()
@@ -3084,12 +3084,12 @@ mod tests {
         assert!(menu.jump('m', &kennel, &branches));
         assert_eq!(label(&menu, &kennel), "Move");
         assert!(menu.jump('c', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "Close tab");
+        assert_eq!(label(&menu, &kennel), "Close Tab");
         // Round to the same one again.
         assert!(menu.jump('C', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "Close tab");
+        assert_eq!(label(&menu, &kennel), "Close Tab");
         assert!(!menu.jump('q', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "Close tab");
+        assert_eq!(label(&menu, &kennel), "Close Tab");
         // In the open submenu a letter walks its lines; the disabled ones
         // are passed by.
         menu.open_sub(Item::MoveMenu, &kennel, &branches);
@@ -3099,9 +3099,9 @@ mod tests {
             item.label(kennel, true)
         };
         assert!(menu.jump('n', &kennel, &branches));
-        assert_eq!(sub_label(&menu, &kennel), "New folder…");
+        assert_eq!(sub_label(&menu, &kennel), "New Folder…");
         assert!(menu.jump('n', &kennel, &branches));
-        assert_eq!(sub_label(&menu, &kennel), "New workspace…");
+        assert_eq!(sub_label(&menu, &kennel), "New Workspace…");
         // Moving up and down are greyed for the only tab.
         assert!(!menu.jump('m', &kennel, &branches));
     }
@@ -3193,7 +3193,7 @@ mod tests {
             vec![
                 line("run the tests and fix them", "", "1"),
                 line("/compact", &super::sends(), "2"),
-                line("Edit saved prompts…", "", ""),
+                line("Edit Saved Prompts…", "", ""),
             ]
         );
         // A digit picks by place; past the list, or 0, picks nothing.
@@ -3353,7 +3353,7 @@ mod tests {
         assert!(offered);
     }
 
-    // "Open folder" is greyed for a folder that's gone, looked at once as
+    // "Open Folder" is greyed for a folder that's gone, looked at once as
     // the menu opens: drawing it again asks the disk nothing.
     #[test]
     fn a_menu_looks_at_its_tabs_folder_once() {
@@ -3449,14 +3449,14 @@ mod tests {
                 .position(|t| t.spec.provider == provider && t.spec.agent.is_some() == agent);
             line(at.unwrap())
         };
-        let on = Some(("Copy last answer".to_string(), true, ""));
+        let on = Some(("Copy Last Answer".to_string(), true, ""));
         assert_eq!(by(Provider::Claude, false), on);
         assert_eq!(by(Provider::Codex, false), on);
         assert_eq!(by(Provider::Shell, false), None);
         assert_eq!(
             by(Provider::Shell, true),
             Some((
-                "Copy last answer".to_string(),
+                "Copy Last Answer".to_string(),
                 false,
                 "Only Claude and Codex tabs"
             ))
@@ -3518,7 +3518,7 @@ mod tests {
             "{labels:?}"
         );
         assert!(
-            labels.contains(&"New tab on work".to_string()),
+            labels.contains(&"New Tab on work".to_string()),
             "{labels:?}"
         );
     }

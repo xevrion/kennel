@@ -238,7 +238,7 @@ fn pushed_out(showing: &[Showing]) -> Option<u64> {
 // Whether a new toast updates the newest one where it is instead of
 // stacking, each given as its text, note and action: the same words again
 // offering the same thing, or newer passing word after passing word.
-// Passing word that offers something, like "Continue in…" for a stopped tab
+// Passing word that offers something, like "Continue In…" for a stopped tab
 // (hand_off.rs), neither takes another's place nor gives up its own, or
 // its button would vanish or act on the wrong tab. Two untitled tabs in one
 // folder are named alike, so their offers can read the same. Tabs put to

@@ -1534,7 +1534,7 @@ impl Kennel {
         Ok(())
     }
 
-    // "Save tabs as a set…": the folder's own tabs under `name`. Returns
+    // "Save Tabs as a Set…": the folder's own tabs under `name`. Returns
     // the name as saved.
     pub fn save_set(&mut self, folder: &str, name: &str) -> Result<String, String> {
         let state = State {
@@ -2430,7 +2430,7 @@ impl Kennel {
     }
 
     // The tab `id` one place up or down, as move_tab moves the active one:
-    // the tab menu's "Move up" and "Move down". The active tab stays so.
+    // the tab menu's "Move Up" and "Move Down". The active tab stays so.
     pub fn step_tab(&mut self, id: u64, step: isize) -> bool {
         let Some(index) = self.index_of(id) else {
             return false;
