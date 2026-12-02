@@ -13,8 +13,8 @@ use gpui_kit::*;
 use kennel::text::fit;
 
 use super::controls::{
-    action_tooltip, divider, icon, icon_button, icon_button_on_lit, key_text, lit, on_lit, segment,
-    segmented, sheet_header, tooltip, tooltip_delay, tooltip_keyed,
+    action_tooltip, divider, icon, icon_button, key_text, lift, segment, segmented, sheet_header,
+    tooltip, tooltip_delay, tooltip_keyed,
 };
 use super::fx::SlideKey;
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer};
@@ -854,7 +854,7 @@ impl Workspace {
         let accent = t.accent_soft;
         let segments = (self.kennel.spaces.iter().enumerate()).map(|(s, space)| {
             let count = counts[s];
-            let dot = space_dot(count, false, &t);
+            let dot = space_dot(count, &t);
             let words = match &accounts[s] {
                 Some(account) => format!(
                     "{}, on the {account} account ({}): {}",
@@ -948,7 +948,7 @@ impl Workspace {
                     .text_color(t.text_primary)
                     .child(name),
             )
-            .children(space_dot(elsewhere, false, t))
+            .children(space_dot(elsewhere, t))
             .child(icon("icons/chevron-down.svg", ICON_SM, t.text_muted))
             .into_any_element()
     }
@@ -1009,14 +1009,10 @@ impl Workspace {
         let count = self.kennel.space_count(s);
         let here = s == self.kennel.space;
         // The number that jumps to it, as quiet text the way a menu names a key.
-        let on = |rest: Hsla| on_lit(selected, rest, t);
-        let number = (s < 9).then(|| key_text(&(s + 1).to_string(), on(t.text_muted)));
-        // On the lit row its buttons wear the accent's ink too.
-        let button =
-            |id: (&'static str, usize), path: &'static str, label: &'static str| match selected {
-                true => icon_button_on_lit(id, path, label, t),
-                false => icon_button(id, path, label, t),
-            };
+        let number = (s < 9).then(|| key_text(&(s + 1).to_string(), t.text_muted));
+        let button = |id: (&'static str, usize), path: &'static str, label: &'static str| {
+            icon_button(id, path, label, t)
+        };
         let group = SharedString::from(format!("space-row-{s}"));
         let last = self.kennel.spaces.len() < 2;
         div()
@@ -1031,7 +1027,7 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .when(selected, |el| lit(el, t))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()
@@ -1052,7 +1048,7 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .typ(Type::Body)
-                            .text_color(on(t.text_primary))
+                            .text_color(t.text_primary)
                             .when(here, |el| el.font_weight(FontWeight::MEDIUM))
                             .child(space.name.clone()),
                     )
@@ -1061,7 +1057,7 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .typ(Type::Small)
-                            .text_color(on(t.text_muted))
+                            .text_color(t.text_muted)
                             .child(count_words(count)),
                     )
                     .children(self.kennel.space_account_name(s).map(|name| {
@@ -1071,19 +1067,19 @@ impl Workspace {
                             .items_center()
                             .gap(px(S4))
                             .typ(Type::Small)
-                            .text_color(on(t.text_muted))
+                            .text_color(t.text_muted)
                             .child("·")
-                            .child(icon(crate::assets::USER, ICON_SM, on(t.text_muted)))
+                            .child(icon(crate::assets::USER, ICON_SM, t.text_muted))
                             .child(fit(&name, 16))
                     })),
             )
-            .children(space_dot(count, selected, t))
+            .children(space_dot(count, t))
             .when(here, |el| {
                 el.child(
                     div()
                         .flex_none()
                         .typ(Type::Small)
-                        .text_color(on(t.text_muted))
+                        .text_color(t.text_muted)
                         .child("On screen"),
                 )
             })
@@ -1155,24 +1151,20 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .when(selected, |el| lit(el, t))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK + S6))
-                    .child(icon(
-                        "icons/plus.svg",
-                        ICON_MD,
-                        on_lit(selected, t.text_muted, t),
-                    )),
+                    .child(icon("icons/plus.svg", ICON_MD, t.text_muted)),
             )
             .child(
                 div()
                     .flex_1()
                     .typ(Type::Body)
-                    .text_color(on_lit(selected, t.text_secondary, t))
+                    .text_color(t.text_secondary)
                     .child("New Workspace"),
             )
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
@@ -1193,12 +1185,9 @@ impl Workspace {
 
 // The dot on a workspace: amber while a tab there waits on you, muted while
 // one finished unseen, none otherwise. Amber means only waiting.
-fn space_dot(count: SpaceCount, lit: bool, t: &Tokens) -> Option<AnyElement> {
+fn space_dot(count: SpaceCount, t: &Tokens) -> Option<AnyElement> {
     let color = if count.waiting == 0 && count.unseen == 0 {
         return None;
-    } else if lit {
-        // Amber and the unseen tone both sink into the accent.
-        t.accent_fg
     } else if count.waiting > 0 {
         t.warn
     } else {

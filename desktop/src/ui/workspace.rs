@@ -889,11 +889,18 @@ impl Workspace {
         if self.fx.thumbs_moving() {
             window.request_animation_frame();
         }
+        let stops = self.fx.stops(key, cx);
+        let ring = stops
+            .iter()
+            .position(|stop| stop.is_focused(window))
+            .filter(|_| super::controls::ring_shows(window));
         Slide {
             key,
             chosen,
             at,
             laid: self.fx.laid.clone(),
+            stops,
+            ring,
             me: cx.entity_id(),
         }
     }
@@ -1198,6 +1205,17 @@ impl Workspace {
 // screen comes after the tab.
 // The KENNEL_DEMO step that draws the window as if another app were in
 // front. The demo steps exist only in debug builds (ui/demo.rs).
+fn demo_front() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        super::demo::FRONT.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
 fn demo_background() -> bool {
     #[cfg(debug_assertions)]
     {
@@ -1218,7 +1236,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         super::style::fit_rem(window);
         self.plan_meter();
-        self.front = window.is_window_active() && !demo_background();
+        self.front = (window.is_window_active() || demo_front()) && !demo_background();
         super::controls::set_key_window(self.front);
         self.title_inset = crate::platform::window::title_inset(window);
         self.caption = Caption::of(window, cx);

@@ -96,6 +96,24 @@ pub fn over(c: Hsla, surface: Hsla) -> Hsla {
     .into()
 }
 
+// `top` painted over `under`, both of which may be see-through, as one
+// color: what the two layers would show together over any plane.
+pub fn layered(top: Hsla, under: Hsla) -> Hsla {
+    let (c, u) = (top.to_rgb(), under.to_rgb());
+    let a = c.a + u.a * (1. - c.a);
+    if a <= 0. {
+        return under;
+    }
+    let mix = |x: f32, y: f32| (x * c.a + y * u.a * (1. - c.a)) / a;
+    Rgba {
+        r: mix(c.r, u.r),
+        g: mix(c.g, u.g),
+        b: mix(c.b, u.b),
+        a,
+    }
+    .into()
+}
+
 fn luminance(c: Hsla) -> f32 {
     let Rgba { r, g, b, .. } = c.to_rgb();
     0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)

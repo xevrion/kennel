@@ -128,6 +128,12 @@ impl Workspace {
     // its ends; elsewhere they go through the window's controls.
     pub(super) fn tab_within(&mut self, forward: bool, window: &mut Window, cx: &mut App) {
         let root = self.overlay_root().or_else(|| self.look_root());
+        if let Some(end) = window
+            .focused(cx)
+            .and_then(|focused| self.fx.segments_end(&focused, forward))
+        {
+            window.focus(&end, cx);
+        }
         let start = window.focused(cx);
         // GPUI's tab order is the whole window's, so step until a stop
         // inside lands. Only the last focus counts for anything: nothing

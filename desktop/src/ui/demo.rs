@@ -18,6 +18,8 @@ use crate::prefs::{AccentChoice, ThemeChoice};
 pub static DROP_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // The background step's switch, read by the workspace as it renders.
 pub static BACKGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// The front step's switch, read by the workspace as it renders.
+pub static FRONT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // Set by drag-over-folder: the sidebar keeps a drag no pointer is making.
 pub static HOLD_DRAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1156,6 +1158,10 @@ impl Workspace {
             // the sidebar's open row bar, picked edges and header go quiet,
             // and the focus ring and a field's lit edge hide.
             "background" => BACKGROUND.store(true, std::sync::atomic::Ordering::Relaxed),
+            // front draws the window as the one with the keys while
+            // another app is in front, so a screenshot taken in the
+            // background shows the focus ring as the keys would.
+            "front" => FRONT.store(true, std::sync::atomic::Ordering::Relaxed),
             // Closes the open overlay the way esc does.
             "dismiss" => self.close_overlay(window, cx),
             // Answers the open confirm dialog, as y and n do.

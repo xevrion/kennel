@@ -3591,7 +3591,7 @@ impl Workspace {
             let lines = choices.iter().enumerate().map(|(i, choice)| {
                 // Each preset leads with its mark, as its row will once
                 // added, and your own command with the plus.
-                let ink = popup_ink(i == lit, t);
+                let ink = popup_ink(t);
                 let (name, lead) = match choice {
                     Some(preset) => (
                         agents::brand(&preset.name)
