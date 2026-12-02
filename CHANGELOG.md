@@ -386,6 +386,9 @@ Every change you can see or feel in Kennel, newest first. The format follows
   grows in for a program that has one and folds away for one that doesn't.
 - The find bar's field runs up to its count, which sits right after it, instead of leaving a
   gap before a count sized for the longest message.
+- The usage popover rises from the meter at the sidebar's foot whenever the meter shows, also
+  when its key or the awake count opens it. Screen readers read it as “Plan Usage”, with each
+  limit as a meter with its figure and when it resets.
 
 ### Fixed
 
