@@ -1951,15 +1951,8 @@ pub fn switch(
     );
     let el = div().id(id);
     let el = if enabled {
-        // The ring is the track's outline, 2 px inside its edge, where the
-        // knob never goes: drawn outside, it would show through the off
-        // track's faint fill and fill all of it. Mostly on in the accent,
-        // a line in the knob's color inside the ring keeps the two apart.
         let mut shadow = vec![off_edge.clone()];
-        if knob > 0.5 && !accent_waits(t) {
-            shadow.push(spread(t.switch_knob, S2 + 1., true));
-        }
-        shadow.extend(ring_inside(t));
+        shadow.extend(switch_ring(knob > 0.5, t));
         let toggled = if on { Toggled::True } else { Toggled::False };
         keyable(el, Role::Switch, label.to_string(), move |s| {
             s.shadow(shadow)
@@ -1991,6 +1984,21 @@ pub fn switch(
         )
 }
 
+// The keys' ring round a switch. Off, it is the track's outline, 2 px
+// inside its edge, where the knob never goes: drawn outside, it would show
+// through the off track's faint fill and fill all of it. On, the track is
+// solid, and an outline inside it could melt into it (the accent) or be
+// hard to tell from it (the text color), so the ring hugs it from outside,
+// with a gap in accent_fg between where the track is the accent, as round
+// a filled accent button.
+fn switch_ring(on: bool, t: &Tokens) -> Vec<BoxShadow> {
+    match (on, accent_waits(t)) {
+        (false, _) => ring_inside(t),
+        (true, false) => ring(Some(t.accent_fg), t),
+        (true, true) => ring(None, t),
+    }
+}
+
 // An on switch's track and its shade under the pointer: the accent, as
 // the systems' own switches are, except where the accent is the waiting
 // color (kennel's porchlight, where the marker turns to the text color):
@@ -2001,11 +2009,11 @@ fn switch_on(t: &Tokens) -> (Hsla, Hsla) {
     if !accent_waits(t) {
         return (t.accent, t.accent_hover);
     }
-    let share = if t.dark { 0.6 } else { 0.7 };
-    (
-        t.text_primary.opacity(share),
-        t.text_primary.opacity(share + 0.1),
-    )
+    // Solid, laid over the raised plane switches sit on, so the keys'
+    // ring can hug it from outside without showing through it.
+    let share = if t.dark { 0.6 } else { 0.75 };
+    let solid = |share: f32| super::color::over(t.text_primary.opacity(share), t.bg_elevated);
+    (solid(share), solid(share + 0.1))
 }
 
 // A ticked box's fill and its shade under the pointer. Unlike a switch's
@@ -2820,7 +2828,8 @@ mod tests {
     use super::{
         Kind, Named, Rect, Size, TIP_TYPE, Tips, Tone, accent_waits, button_order, check_fill,
         check_ink, combo_parts, icon_face, key_joiner, key_tip, middle, ring_needs_line,
-        ring_round, segment_step, shared_arrows, split_keys, start, switch_on, title_cut, wraps,
+        ring_round, segment_step, shared_arrows, split_keys, start, switch_on, switch_ring,
+        title_cut, wraps,
     };
     use crate::prefs::AccentChoice;
     use crate::ui::color::{contrast, layered, over};
@@ -3135,6 +3144,37 @@ mod tests {
             }
         }
         assert!(neutral > 0, "kennel's own theme says waiting in its accent");
+    }
+
+    // The keys' ring on a switch can be told from the switch, on or off,
+    // on every plane a switch sits on. On, the track is solid and the ring
+    // is outside it, on the plane, never on the track it would melt into,
+    // with a gap in accent_fg standing off an accent track. Off, it lies
+    // inside the faint track, its outer edge on the plane.
+    #[test]
+    fn the_ring_on_a_switch_shows_in_every_theme() {
+        for (id, t) in every_theme() {
+            let (on, hover) = switch_on(&t);
+            assert!(on.a >= 1. && hover.a >= 1., "{id}: see-through on track");
+            assert!(
+                switch_ring(false, &t).iter().all(|s| s.inset),
+                "{id}: off ring"
+            );
+            assert!(
+                switch_ring(true, &t).iter().all(|s| !s.inset),
+                "{id}: on ring"
+            );
+            for plane in [t.bg_chrome, t.bg_pane, t.bg_elevated, t.overlay] {
+                // Inside the off track or outside the on one, the ring's
+                // outer edge meets the plane.
+                let edge = contrast(t.focus_ring, plane);
+                assert!(edge >= 3., "{id}: ring {edge:.2} on the plane");
+            }
+            if !accent_waits(&t) {
+                let gap = contrast(t.accent_fg, on);
+                assert!(gap >= 3., "{id}: gap {gap:.2} on the on track");
+            }
+        }
     }
 
     // A ticked box's tick stands off its fill on every plane a box sits on,

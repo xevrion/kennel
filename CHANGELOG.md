@@ -59,6 +59,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - Where the accent is the amber that means a tab is waiting on you, as in Kennel's own
   themes, an on switch and a ticked checkbox are in the text color instead. Other themes and
   accents keep the accent.
+- The keyboard's ring goes round the outside of an on switch, so it stands out from the
+  track, whatever its color.
 - The row the keys are on in the workspaces list, the account list and pop-up lists is lifted
   in the list's own fill instead of a solid slab of the accent.
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
@@ -312,7 +314,7 @@ Every change you can see or feel in Kennel, newest first. The format follows
 ### Fixed
 
 - The keyboard's ring no longer fills a control with a clear face, such as a segment, a ghost
-  button, a stepper or a switch, in the accent, which left its words hard to read in every
+  button, a stepper or an off switch, in the accent, which left its words hard to read in every
   theme. It is an outline just inside the control's edge.
 - The agent presets match their vendors' docs as of 2026-12-01: Copilot and Grok tabs are
   given a session id and wake into that session (checked against their docs, not yet tried
