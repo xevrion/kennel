@@ -384,8 +384,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
   still reopens the newest.
 - The new tab dialog keeps no empty line under the run choice: the note on what waking does
   grows in for a program that has one and folds away for one that doesn't.
-- The find bar's field runs up to its count, which sits right after it, instead of leaving a
-  gap before a count sized for the longest message.
+- The find bar's count sits right after the field instead of against the step buttons with a
+  gap before it, and the field and its toggles stay put whatever the count says.
 - The usage popover rises from the meter at the sidebar's foot whenever the meter shows, also
   when its key or the awake count opens it. Screen readers read it as “Plan Usage”, with each
   limit as a meter with its figure and when it resets.
