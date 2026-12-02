@@ -31,8 +31,16 @@ impl Headless {
             super::quicklook::bind(cx);
         });
         let (kennel, _) = Kennel::load(state, home.clone(), home);
+        // Notifications and sounds off: the workspace connects to whatever
+        // session bus the machine has, and a test must neither reach the
+        // desktop nor depend on whether one is there.
+        let prefs = Prefs {
+            notify: false,
+            sound: false,
+            ..Prefs::default()
+        };
         let window = app.open_window(move |window, cx| {
-            Workspace::new(kennel, None, Prefs::default(), None, false, window, cx)
+            Workspace::new(kennel, None, prefs, None, false, window, cx)
         });
         let mut headless = Headless {
             _app: app,
