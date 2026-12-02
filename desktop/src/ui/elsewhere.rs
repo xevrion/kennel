@@ -881,15 +881,26 @@ impl Workspace {
         cx.notify();
     }
 
-    // The rows, without the ones a tab took since the last read.
+    // The rows, without the ones a tab took since the last read, nor, while
+    // the pane shows the welcome, the ones its Recent list already offers.
     fn elsewhere_rows(&self) -> Vec<&Seen> {
         if !self.prefs.elsewhere {
             return Vec::new();
         }
+        let recent: Vec<&Session> = match self.kennel.tab() {
+            None => self.recent(),
+            Some(_) => Vec::new(),
+        };
+        let in_recent = |s: &Session| {
+            recent
+                .iter()
+                .any(|r| r.provider == s.provider && r.id == s.id)
+        };
         self.elsewhere
             .seen
             .iter()
             .filter(|s| self.kennel.with_session(&s.session.id).is_none())
+            .filter(|s| !in_recent(&s.session))
             .collect()
     }
 

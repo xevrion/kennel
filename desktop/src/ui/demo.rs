@@ -1442,18 +1442,19 @@ impl Workspace {
                 }
             }
             // stall=N:MIN stops the tab at place N on the usage limit,
-            // resetting MIN minutes from now; arm=N arms it.
+            // resetting MIN minutes from now; arm=N arms it. Its turn ends
+            // there, as a real stop is only read off an idle tab.
             "stall" => {
                 let (index, minutes) = arg.split_once(':').unwrap_or((arg, "40"));
                 let id = index
                     .parse::<usize>()
                     .ok()
-                    .and_then(|i| self.kennel.tabs.get(i));
-                if let (Some(tab), Ok(minutes)) = (id, minutes.parse::<i64>()) {
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id);
+                if let (Some(id), Ok(minutes)) = (id, minutes.parse::<i64>()) {
                     let at = crate::usage::now() + minutes * 60;
-                    self.resume
-                        .stalls
-                        .stalled(tab.id, at, self.prefs.auto_continue);
+                    self.kennel.set_activity(id, Activity::Idle);
+                    self.resume.stalls.stalled(id, at, self.prefs.auto_continue);
                     self.schedule_resume(cx);
                 }
             }

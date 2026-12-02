@@ -10,8 +10,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    action_tooltip, action_tooltip_noted, ghost_sm, icon, icon_button_bar, icon_button_tinted,
-    last_key_tooltip, ringed, tooltip_delay,
+    Named, action_tooltip, action_tooltip_noted, ghost_sm, icon, icon_button_bar,
+    icon_button_tinted, last_key_tooltip, ringed, tooltip_delay,
 };
 use super::elsewhere;
 use super::marks::{self, Shape};
@@ -20,8 +20,9 @@ use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
-    H_BADGE, H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON,
-    ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline, small_width,
+    H_BADGE, H_CTRL_MD, H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW,
+    H_TAB_ROW_ONE, ICON, ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design,
+    hairline, small_width,
 };
 use super::tab_row::{Renaming, status_slot};
 use super::theme::{self, Elevation, Tokens, UI_AVG};
@@ -60,7 +61,10 @@ pub const ROW_X: f32 = S12;
 const EDGE_X: f32 = S8 + ROW_X;
 // The drop line's thickness.
 pub const LINE: f32 = 2.;
-const CUE: f32 = 28.;
+// The "3 more" cue's least height, and how much of it fades in before it
+// is solid: the words always sit on the solid part, never on a row's.
+const CUE: f32 = H_CTRL_MD;
+const CUE_FADE: f32 = S8;
 // The "3 asleep" line under the list while sleeping tabs are hidden.
 const ASLEEP: f32 = 28.;
 // The footer's one row: the jump field and two icon buttons (three without
@@ -540,17 +544,20 @@ impl SidebarState {
 type Span = (Pixels, Pixels, bool);
 
 // What the "3 more" cue at one edge of the list says: how many rows are out
-// of sight past it, and whether one of them waits on you.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+// of sight past it, and whether one of them waits on you. `cover` is how
+// far in from the edge it reaches: to the nearest row that shows whole, so
+// a row is either all there or under the cue, never cut by its words.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 struct Edge {
     count: usize,
     waiting: bool,
+    cover: Pixels,
 }
 
 // The rows out of sight above and below a list scrolled `top` down, `view`
-// tall and able to scroll `max`: those past the edge, and those the cue
-// itself would cover most of, as their middle is under it. An edge the list
-// is scrolled all the way to has no cue, so nothing is hidden there.
+// tall and able to scroll `max`: those past the edge, and those that reach
+// under the cue's least height at all. An edge the list is scrolled all the
+// way to has no cue, so nothing is hidden there.
 fn under_cues(
     top: Pixels,
     view: Pixels,
@@ -564,16 +571,27 @@ fn under_cues(
     let bottom = top + view;
     let (at_top, at_end) = (top <= px(1.), top >= max - px(1.));
     let cue = px(CUE);
+    // The rows nearest the cues that show whole: the cues reach to them.
+    let (mut first, mut last) = (None::<Pixels>, None::<Pixels>);
     for (from, to, waiting) in spans {
-        let middle = (from + to) / 2.;
         let edge = match () {
-            _ if !at_top && middle < top + cue => &mut edges[0],
-            _ if !at_end && middle > bottom - cue => &mut edges[1],
-            _ => continue,
+            _ if !at_top && from < top + cue => &mut edges[0],
+            _ if !at_end && to > bottom - cue => &mut edges[1],
+            _ => {
+                if from >= top && to <= bottom {
+                    first = Some(first.map_or(from, |f| f.min(from)));
+                    last = Some(last.map_or(to, |l| l.max(to)));
+                }
+                continue;
+            }
         };
         edge.count += 1;
         edge.waiting |= waiting;
     }
+    // Never more than half the list, whatever the rows are like.
+    let most = (view / 2.).max(cue);
+    edges[0].cover = first.map_or(cue, |f| f - top).clamp(cue, most);
+    edges[1].cover = last.map_or(cue, |l| bottom - l).clamp(cue, most);
     edges
 }
 
@@ -1352,6 +1370,21 @@ impl Workspace {
 
     fn render_list(&self, cx: &mut Context<Workspace>) -> Stateful<Div> {
         let t = theme::tokens(cx).clone();
+        // The panes are drawn after the list, and a row's fill says its pane
+        // is drawn: when they leave a different set drawn than the rows were
+        // filled for, as a window narrowed enough to hide one, the rows are
+        // filled again.
+        if self.kennel.places() > 1 {
+            let filled = self.kennel.drawn.clone();
+            let this = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, cx| {
+                    if this.kennel.drawn != filled {
+                        cx.notify();
+                    }
+                });
+            });
+        }
         let rows = self.rows();
         let drop = self.drop_target(&rows).filter(|drop| self.drop_moves(drop));
         let into = match &drop {
@@ -1445,8 +1478,10 @@ impl Workspace {
         let mut next = rows.last().map_or(px(LIST_PAD), |p| {
             p.bottom() + px(self.motion.rows.at(&self.key(p.row)).0 + ROW_GAP)
         });
+        let mut asleep_span = None;
         let asleep = (asleep > 0).then(|| {
             let top = next;
+            asleep_span = Some((top, top + px(ASLEEP), false));
             next += px(ASLEEP + ROW_GAP);
             height += px(ASLEEP + ROW_GAP);
             self.render_asleep(asleep, top, &t, cx)
@@ -1474,7 +1509,7 @@ impl Workspace {
             .elsewhere_spans(next)
             .into_iter()
             .map(|(from, to)| (from, to, false));
-        let [above, below] = self.sidebar.hidden(spans.chain(outside));
+        let [above, below] = self.sidebar.hidden(spans.chain(asleep_span).chain(outside));
         let lifted = self.render_lifted(drop.as_ref(), cx);
         let content = div()
             .relative()
@@ -1516,6 +1551,7 @@ impl Workspace {
             .track_focus(&self.list_focus);
         div()
             .id("tab-list")
+            .list_box("Tabs")
             .relative()
             .flex_1()
             .min_h_0()
@@ -1900,12 +1936,13 @@ fn more_cue(edge: Edge, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> 
         .when(!down, |el| el.top_0().items_start().pt(px(S4)))
         .flex()
         .justify_center()
-        .h(px(CUE))
-        // Solid from halfway, under the words, so they never sit on a row's.
+        .h(edge.cover)
+        // Solid after a short fade from the row it meets, well before the
+        // words, so they never sit on a row's.
         .bg(linear_gradient(
             angle,
             linear_color_stop(plane.opacity(0.), 0.),
-            linear_color_stop(plane, 0.5),
+            linear_color_stop(plane, (px(CUE_FADE) / edge.cover).min(1.)),
         ))
         .typ(Type::Caption)
         .text_color(ink)
@@ -1943,9 +1980,9 @@ fn empty_line(no_rows: bool, tabs: usize) -> Option<&'static str> {
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        DEFAULT_WIDTH, Edge, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH,
-        MIN_WIDTH, S6, count_room, empty_line, header_fit, header_needs, lead, lead_words,
-        overlaps, picked_label, picked_room, px, start_room, under_cues, word_room,
+        CUE, DEFAULT_WIDTH, Edge, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead,
+        MAX_WIDTH, MIN_WIDTH, S6, count_room, empty_line, header_fit, header_needs, lead,
+        lead_words, overlaps, picked_label, picked_room, px, start_room, under_cues, word_room,
     };
 
     #[test]
@@ -2131,13 +2168,12 @@ mod tests {
         assert!(!header_fit(needs.ceil() - 1., three).count);
     }
 
-    fn edges(top: f32, view: f32, max: f32, spans: &[(f32, f32, bool)]) -> [Edge; 2] {
+    // What each cue says and how far in it reaches: (count, waiting,
+    // cover) above, then below.
+    fn edges(top: f32, view: f32, max: f32, spans: &[(f32, f32, bool)]) -> [(usize, bool, f32); 2] {
         let spans = spans.iter().map(|&(a, b, w)| (px(a), px(b), w));
         under_cues(px(top), px(view), px(max), spans)
-    }
-
-    fn edge(count: usize, waiting: bool) -> Edge {
-        Edge { count, waiting }
+            .map(|e: Edge| (e.count, e.waiting, f32::from(e.cover)))
     }
 
     // Rows 36 tall with 2 px between, from 4 px down: ten of them, 386 px
@@ -2151,36 +2187,61 @@ mod tests {
             .collect()
     }
 
-    // "N more" counts the rows the cue covers too, not only those past the
-    // edge, and none at an edge the list is scrolled to.
+    // "N more" counts every row that reaches under the cue, not only those
+    // past the edge, and none at an edge the list is scrolled to; the cue
+    // reaches up to the last row that shows whole.
     #[test]
     fn the_more_cue_counts_every_row_it_hides() {
         let rows = ten(usize::MAX);
-        // At the top: rows 0 to 3 show; the fifth, 156 to 192, has its
-        // middle under the cue from 172 to 200, so six are hidden below.
+        // At the top: rows 0 to 3 show whole, ending at 154; the fifth, 156
+        // to 192, reaches under the cue from 168, so six are hidden below,
+        // and the cue reaches up to 154.
         assert_eq!(
             edges(0., 200., 186., &rows),
-            [edge(0, false), edge(6, false)]
+            [(0, false, CUE), (6, false, 46.)]
         );
-        // Scrolled to the end, nothing is hidden below.
+        // Scrolled to the end, nothing is hidden below, and the cue above
+        // reaches down to the seventh row's top, at 232.
         assert_eq!(
             edges(186., 200., 186., &rows),
-            [edge(6, false), edge(0, false)]
+            [(6, false, 46.), (0, false, CUE)]
         );
         // A list that fits has no cue.
-        assert_eq!(edges(0., 400., 0., &rows), [edge(0, false); 2]);
-        // In between: the first two above (the second's middle, 60, is under
-        // the cue from 40 to 68), the last four below.
+        assert_eq!(edges(0., 400., 0., &rows), [(0, false, 0.); 2]);
+        // In between: the first two above (the second starts at 42, under
+        // the cue to 72), the last five below (the sixth ends at 230, past
+        // 208); rows 2 to 4 show whole.
         assert_eq!(
             edges(40., 200., 186., &rows),
-            [edge(2, false), edge(4, false)]
+            [(2, false, 40.), (5, false, 48.)]
         );
+    }
+
+    // However a scroll leaves the rows, the cue's words, on its solid part,
+    // never sit on a row that still shows.
+    #[test]
+    fn no_row_that_shows_reaches_under_the_cue() {
+        let rows = ten(usize::MAX);
+        for top in 0..=186 {
+            let top = top as f32;
+            let [above, below] = edges(top, 200., 186., &rows);
+            // No cue at an edge the list is scrolled to.
+            let above_reach = if top <= 1. { 0. } else { above.2 };
+            let below_reach = if top >= 185. { 0. } else { below.2 };
+            let shown = rows
+                .iter()
+                .filter(|&&(from, to, _)| {
+                    from >= top + above_reach && to <= top + 200. - below_reach
+                })
+                .count();
+            assert_eq!(shown + above.0 + below.0, rows.len(), "at {top}");
+        }
     }
 
     #[test]
     fn the_more_cue_says_when_a_hidden_row_waits() {
-        assert_eq!(edges(0., 200., 186., &ten(8))[1], edge(6, true));
-        assert_eq!(edges(0., 200., 186., &ten(2))[1], edge(6, false));
-        assert_eq!(edges(186., 200., 186., &ten(0))[0], edge(6, true));
+        assert!(edges(0., 200., 186., &ten(8))[1].1);
+        assert!(!edges(0., 200., 186., &ten(2))[1].1);
+        assert!(edges(186., 200., 186., &ten(0))[0].1);
     }
 }

@@ -8,6 +8,10 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Added
 
+- Screen readers can read the sidebar: its tabs are the options of a list named “Tabs”, the
+  open one selected, each saying its status after its name, such as “Waiting on you,
+  3 minutes” or “Finished, not seen yet”; a folder says how many tabs it holds and whether
+  it is open.
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents Kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
@@ -54,6 +58,18 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Changed
 
+- Tab names in the sidebar start on one edge once more than a third of the tabs show a
+  program logo: every row keeps the logo's room, and the rows of the usual program leave it
+  empty. With only a few logos, they stand out as before.
+- A limit stop on a row's end is an amber pill, like the waiting time and “Braked”, so every
+  stop that waits on you looks the same.
+- With two lines per row, the branch most of a folder's tabs share is no longer repeated on
+  each of them; a tab on another branch still says its own.
+- The inbox button in the sidebar header turns amber only while something in it waits on you,
+  failed or was stopped by its brake; finishes leave it quiet. In the inbox a finished turn has the sidebar's blue
+  dot, not a green check.
+- While the window has no tabs, Elsewhere leaves out the sessions the welcome already lists
+  under Recent.
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
   Start menu, Task Manager, Scoop and winget say Kennel. Installing over kennel.app, with
@@ -312,6 +328,10 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - Opening a Codex session, or waking a Codex tab, no longer asks about Codex's shared server
   (`codex app-server --managed-daemon`, from Codex 0.157), which runs until the account goes
   idle and has a session open only for a Codex that Kennel sees for itself.
+- The “3 more ↓” at the foot of a long sidebar no longer draws over half a row: it reaches up
+  to the last row that shows whole and counts every row under it.
+- In a split too wide for the window, the rows of panes hidden for room no longer light up as
+  if they were on screen.
 - A new zsh tab no longer shows a highlighted “%” above its first prompt. A tab's program
   now starts at the size of the pane it shows in, the first tab after Kennel starts and each
   pane of a split or a race included, instead of at 120 by 40 until its first screen.

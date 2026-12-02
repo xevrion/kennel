@@ -773,7 +773,7 @@ impl Workspace {
     // scan and the agent check are back, so the list arrives once, whole;
     // and none for an agent that isn't installed, which could only fail to
     // start.
-    fn recent(&self) -> Vec<&Session> {
+    pub(super) fn recent(&self) -> Vec<&Session> {
         self.reopenable().take(RECENT).collect()
     }
 
