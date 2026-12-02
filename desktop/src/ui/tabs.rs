@@ -507,8 +507,25 @@ impl Workspace {
     // `refused` is given, it is a toast to show instead if the system then
     // refuses the notification. The sound setting plays the system's sound
     // for a finish, or the other for a wait or an error, held back for the
-    // same gap, with notifications on or off (notify::say).
+    // same gap, with notifications on or off (notify::say). Where none
+    // went, a screen reader hears it in the window (speak_news).
     pub(super) fn send_news(
+        &mut self,
+        id: u64,
+        news: News,
+        body: String,
+        refused: Option<String>,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        let said = body.clone();
+        let sent = self.notify_news(id, news, body, refused, cx);
+        if !sent {
+            self.speak_news(id, news, &said, cx);
+        }
+        sent
+    }
+
+    fn notify_news(
         &mut self,
         id: u64,
         news: News,
@@ -634,6 +651,7 @@ impl Workspace {
         }
         self.attention.seen_tab(self.kennel.tabs[index].id);
         self.shown.seen(self.kennel.tabs[index].id);
+        self.toasts.heard.seen(self.kennel.tabs[index].id);
         self.forget_folder(self.kennel.tabs[index].id);
         self.tab_changes(self.kennel.tabs[index].id, cx);
         // Opening it ended a snooze until you did (Kennel::focus).

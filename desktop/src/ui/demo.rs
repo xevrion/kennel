@@ -531,7 +531,9 @@ impl Workspace {
             }
             "toast" => self.toast(arg.replace('_', " "), false, cx),
             "toast-act" => self.act_newest(window, cx),
-            "toast-focus" => self.focus_newest_toast(window, cx),
+            "toast-focus" => {
+                self.focus_newest_toast(window, cx);
+            }
             "error" => self.toast(arg.replace('_', " "), true, cx),
             // Later than the window's own first appearance report.
             "light" => cx

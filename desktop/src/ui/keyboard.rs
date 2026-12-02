@@ -193,8 +193,15 @@ impl Workspace {
         if self.overlay.is_some() || self.look.is_some() {
             return self.tab_within(true, window, cx);
         }
-        if self.on_control(window) {
+        // From a toast it goes on to the window's buttons, so they are a
+        // press away while toasts come and go; from those, back.
+        let on_toast = self.keys_on_toast(window, cx);
+        if self.on_control(window) && !on_toast {
             self.focus_active(window, cx);
+            return;
+        }
+        // A toast first, while one is up: it goes on a timer.
+        if !on_toast && self.focus_newest_toast(window, cx) {
             return;
         }
         // From nothing, the next stop is the window's first.

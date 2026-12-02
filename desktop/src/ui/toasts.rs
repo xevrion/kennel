@@ -9,6 +9,7 @@ use gpui_kit::*;
 use kennel::snapshots::Restored;
 use kennel::text::io_words;
 
+use super::color::{ensure, mix, over};
 use super::controls::{Kind, Size, button_sized, icon, keyable, ring, tooltip, tooltip_delay};
 use super::forms::{PATH_CHARS, prose};
 use super::fx::{Presence, ToastFx};
@@ -24,6 +25,7 @@ use super::style::{
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
 use crate::app::Placing;
+use crate::notify::{News, Shown};
 
 const SHOW_FOR: Duration = Duration::from_secs(4);
 // Errors say what went wrong and where, which takes longer to read.
@@ -39,6 +41,9 @@ const TOAST: &str = "toast";
 const CLOSE: &str = "toast-close";
 // The first line's type, which the icon and the action are centered on.
 const LEAD: Type = Type::Body;
+// How much of the ghost button's hover fill a toast's action shows at
+// rest.
+const RESTING_ACTION: f32 = 0.6;
 // How long an error's "copy" reads "copied" once clicked.
 const COPIED: Duration = Duration::from_millis(1200);
 
@@ -302,6 +307,14 @@ pub struct Toasts {
     away: bool,
     // What kennel could not save last time it tried (Workspace::saved).
     failing: Vec<Saving>,
+    // The last news about a tab said to a screen reader (speak_news), how
+    // urgently, and how many have been, which names its node: the same
+    // words again are a new node, and said again.
+    said: Option<(String, accesskit::Live)>,
+    spoken: u64,
+    // What each tab last said that way, so the same news is held back for
+    // notify's gap, as a notification would be.
+    pub(super) heard: Shown,
 }
 
 // Where a toast stands in the stack: px above its bottom, how far back it
@@ -355,15 +368,18 @@ fn stack_height(heights: &[f32], fanned: bool) -> f32 {
     }
 }
 
-// How opaque a toast `depth` steps back is drawn: a step dimmer each, and
-// one past the last that peeks fades out of sight.
-fn shade(depth: f32) -> f32 {
-    let peeks = PEEKS_TOAST as f32;
-    if depth <= peeks {
-        1. - DIM_TOAST * depth
-    } else {
-        (1. - DIM_TOAST * peeks) * (peeks + 1. - depth).max(0.)
-    }
+// How far a toast `depth` steps back is tinted from the toast's plane
+// toward the sidebar's: DIM_TOAST a step, as paper further back in the
+// stack's shade. Its fill stays opaque, so the sidebar's rows never show
+// through it.
+fn recede(depth: f32) -> f32 {
+    DIM_TOAST * depth.clamp(0., PEEKS_TOAST as f32)
+}
+
+// How opaque a toast `depth` steps back is drawn: whole while it peeks,
+// and the one past the last that peeks fades out of sight.
+fn fade(depth: f32) -> f32 {
+    (PEEKS_TOAST as f32 + 1. - depth).clamp(0., 1.)
 }
 
 // Where a swiped toast is drawn for the pointer `dx` px from where it was
@@ -573,6 +589,41 @@ impl Workspace {
         toast.note = note;
         toast.act = None;
         toast._dismiss = dismiss_later(serial, note, cx);
+        cx.notify();
+    }
+
+    // Says a tab's news to a screen reader in the window, as a toast's
+    // words are, when no notification went for it (send_news): it started
+    // waiting on you, finished or stopped on an error. Only while you are
+    // in the window, never for a snoozed tab, and the same news again only
+    // after notify's gap or once you have looked at the tab, as Shown
+    // holds a notification back. `body` is what the notification would
+    // have said under the tab's name.
+    pub(super) fn speak_news(
+        &mut self,
+        id: u64,
+        news: News,
+        body: &str,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(live) = spoken_live(news) else {
+            return;
+        };
+        let snoozed = (self.kennel.nudges.snoozed(id, std::time::SystemTime::now())).is_some();
+        // As of the last frame: send_news may run inside the window's own
+        // update, where it can't be asked.
+        if !self.front || snoozed {
+            return;
+        }
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let said = format!("{}: {body}", tab.name());
+        if self.toasts.heard.claim(id, news, Instant::now()).is_none() {
+            return;
+        }
+        self.toasts.said = Some((said, live));
+        self.toasts.spoken += 1;
         cx.notify();
     }
 
@@ -875,15 +926,29 @@ impl Workspace {
         }
     }
 
-    // KENNEL_DEMO's toast-focus: the keys on the newest toast's first
-    // button, as tab would put them, so a screenshot after SHOW_FOR shows
-    // it still there.
-    #[cfg(debug_assertions)]
-    pub(super) fn focus_newest_toast(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if let Some(toast) = self.toasts.list.iter().rev().find(|t| !t.leaving) {
-            window.focus(&toast.focus, cx);
-            window.focus_next(cx);
-        }
+    // The keys on the newest toast's first button, as tab would put them
+    // there, where they hold it (times_out). The focus-controls key goes
+    // there first while a toast is up (keyboard.rs), since a toast would
+    // be gone before tab got to it through the sidebar. Whether one took
+    // them. KENNEL_DEMO's toast-focus too.
+    pub(super) fn focus_newest_toast(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        let Some(toast) = self.toasts.list.iter().rev().find(|t| !t.leaving) else {
+            return false;
+        };
+        window.focus(&toast.focus, cx);
+        window.focus_next(cx);
+        let took = toast.focus.contains_focused(window, cx);
+        cx.notify();
+        took
+    }
+
+    // The keys are on one of the toasts' buttons.
+    pub(super) fn keys_on_toast(&self, window: &Window, cx: &App) -> bool {
+        (self.toasts.list.iter()).any(|t| t.focus.contains_focused(window, cx))
     }
 
     // KENNEL_DEMO's toast-act: a click on the newest toast's action.
@@ -1030,7 +1095,7 @@ impl Workspace {
             self.toasts.on_badge = None;
             self.note_hover(cx);
         }
-        if serials.is_empty() {
+        if serials.is_empty() && self.toasts.said.is_none() {
             return None;
         }
         self.note_toast_focus(window, cx);
@@ -1066,6 +1131,11 @@ impl Workspace {
         let placed = self.toasts.placed.clone();
         let me = cx.entity_id();
         let watch = self.toasts.swipe.is_some().then(|| swipe_watch(cx));
+        let said = self
+            .toasts
+            .said
+            .clone()
+            .map(|said| (self.toasts.spoken, said));
         Some(
             div()
                 .relative()
@@ -1103,6 +1173,19 @@ impl Workspace {
                     }
                 })
                 .id("toasts")
+                .role(Role::Group)
+                .aria_label("Notifications")
+                // A tab's news that no toast says reaches a screen reader
+                // as a status line nobody sees. Its node stays until the
+                // next, so moving through the window finds the last.
+                .when_some(said, |el, (spoken, (text, live))| {
+                    el.a11y_synthetic_children(move |nodes| {
+                        let mut node = accesskit::Node::new(Role::Status);
+                        live_text(&mut node, &text, live);
+                        let id = nodes.synthetic_node_id(("said", spoken));
+                        nodes.push_child(id, node);
+                    })
+                })
                 // The stack as a whole is under the pointer, gaps and all,
                 // so moving from one toast to the next keeps it fanned out.
                 // The close badges reach past its edges and count as it too
@@ -1347,13 +1430,32 @@ fn action_hang() -> f32 {
     (Size::Sm.ladder().height - LEAD.metrics().1) / 2.
 }
 
-// The action is a quiet button, as a native notification's is, with a
-// fill under the pointer instead of an underline.
+// The action is a quiet button, as a native notification's is: the ghost
+// button, with part of the groove its hover fills in showing at rest, so
+// it reads as a button and not as more of the toast's words.
 fn action_button(label: &'static str, t: &Tokens) -> Stateful<Div> {
     let hang = px(-action_hang());
     button_sized("toast-act", label, Kind::Ghost, Size::Sm, t)
+        .bg(resting(t))
+        .text_color(resting_text(t))
         .my(hang)
         .mr(hang)
+}
+
+// The action's fill at rest: the groove at RESTING_ACTION of its strength.
+fn resting(t: &Tokens) -> Hsla {
+    t.track.opacity(RESTING_ACTION)
+}
+
+// Its label at rest: the secondary text, a little further from the fill
+// where the fill would bring it under 4.5:1 (Catppuccin Frappé).
+fn resting_text(t: &Tokens) -> Hsla {
+    ensure(
+        t.text_secondary,
+        &[over(resting(t), t.overlay)],
+        4.5,
+        t.dark,
+    )
 }
 
 // `width` is the stack's, how far a swipe has to go to have it gone.
@@ -1441,12 +1543,13 @@ fn render_toast(
         LEAD
     };
     let lead = prose(first, lead_type, t.text_primary, t).when(has_action, |el| el.truncate());
-    // Further back it is narrower and dimmer, and what it says fades as it
+    // Further back it is narrower and in shade, and what it says fades as it
     // goes behind the one in front, which covers it anyway. Swiped toward
     // the edge it fades as it goes.
     let inset = INSET_TOAST * look.depth;
     let gone = (look.swipe.min(0.).abs() / width.max(H_TOAST)).min(1.);
-    let opacity = look.opacity * shade(look.depth) * (1. - gone);
+    let opacity = look.opacity * fade(look.depth) * (1. - gone);
+    let fill = mix(t.overlay, t.bg_chrome, recede(look.depth));
     let says = (1. - look.depth).clamp(0., 1.);
     let mark = div()
         .flex()
@@ -1468,8 +1571,15 @@ fn render_toast(
     let close = close_badge(serial, toast.leaving, t, cx)
         .when(pointed, |el| el.opacity(1.))
         .when(says < 1., |el| el.invisible());
+    // Each toast is a status line a screen reader says as it shows, and
+    // again when its words change in place; an error at once, the rest
+    // when it is next quiet. Not on its way out.
+    let live = toast_live(toast.note, toast.leaving);
+    let words = toast.text.clone();
     div()
         .id(("toast", serial))
+        .role(Role::Status)
+        .a11y_synthetic_children(move |nodes| live_text(nodes.parent_node(), &words, live))
         .group(TOAST)
         .absolute()
         .left(px(inset + look.swipe))
@@ -1478,7 +1588,7 @@ fn render_toast(
         .opacity(opacity)
         .flex_none()
         .rounded(px(R_LG))
-        .bg(t.overlay)
+        .bg(fill)
         .shadow(t.shadow(Elevation::Popover))
         .when_some(look.height, |el, height| el.h(px(height)).overflow_hidden())
         .child(row)
@@ -1547,6 +1657,15 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
     };
     cx.spawn(async move |this, cx| {
         cx.background_executor().timer(wait).await;
+        // Someone who goes by the keys alone may be on the way to it
+        // (focus-controls), so it stays as long again, once: the keys
+        // were used last, and are on the window's buttons or a screen
+        // reader is on. Typing in a terminal alone keeps its time.
+        let window = this.update(cx, |this, _| this.window).ok().flatten();
+        let keys = window.is_some_and(|window| cx.update(|cx| on_the_way(window, cx)));
+        if keys {
+            cx.background_executor().timer(wait).await;
+        }
         let _ = this.update(cx, |this, cx| {
             let still = !this.toasts.away
                 && this
@@ -1559,6 +1678,46 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
             }
         });
     })
+}
+
+// How a toast's status line is said: an error at once, the rest when
+// the screen reader is next quiet, and nothing on its way out.
+fn toast_live(note: Note, leaving: bool) -> accesskit::Live {
+    match note {
+        _ if leaving => accesskit::Live::Off,
+        Note::Error => accesskit::Live::Assertive,
+        _ => accesskit::Live::Polite,
+    }
+}
+
+// How a tab's news is said in the window (speak_news): an error at once,
+// a wait or a finish when it is next quiet. None for the rest, which say
+// nothing there.
+fn spoken_live(news: News) -> Option<accesskit::Live> {
+    match news {
+        News::Failed => Some(accesskit::Live::Assertive),
+        News::Waiting | News::Finished => Some(accesskit::Live::Polite),
+        _ => None,
+    }
+}
+
+// A live status line's words, as both its name and its value: VoiceOver
+// says a live node's value, while Narrator and Orca say only a node that
+// has a name, which for a status comes from its label alone.
+fn live_text(node: &mut accesskit::Node, text: &str, live: accesskit::Live) {
+    node.set_label(text);
+    node.set_value(text);
+    node.set_live(live);
+}
+
+// Whether the last input in the window came from the keyboard, with the
+// keys on one of its buttons or a screen reader reading it.
+fn on_the_way(window: WindowHandle<Workspace>, cx: &mut App) -> bool {
+    window
+        .update(cx, |this, window, _| {
+            window.last_input_was_keyboard() && (window.is_a11y_active() || this.on_control(window))
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -1633,6 +1792,31 @@ mod tests {
         let hang = super::action_hang();
         assert!(hang > 0. && hang < S12, "{hang}");
         assert_eq!(action_ends.get(), 320. - S12 + hang);
+    }
+
+    // A toast's action reads at rest and under the pointer in every
+    // theme. Behind the newest, a toast's words and action fade anyway.
+    #[test]
+    fn a_toasts_action_reads_in_every_theme() {
+        use crate::ui::color::{contrast, over};
+        for palette in crate::ui::palettes::PALETTES {
+            let t = crate::ui::theme::derive(palette, None);
+            let toast = t.overlay;
+            let rest = over(super::resting(&t), toast);
+            let lit = over(t.track, toast);
+            let at_rest = contrast(super::resting_text(&t), rest);
+            let under = contrast(t.text_primary, lit);
+            assert!(at_rest >= 4.5, "{} at rest: {at_rest}", palette.id);
+            assert!(under >= 4.5, "{} under the pointer: {under}", palette.id);
+            // The fill shows against the toast, and grows under the
+            // pointer.
+            assert!(contrast(rest, toast) > 1.02, "{}", palette.id);
+            assert!(
+                contrast(lit, toast) > contrast(rest, toast),
+                "{}",
+                palette.id
+            );
+        }
     }
 
     // The close badge sits on the toast's rounded corner, mostly inside
@@ -1744,8 +1928,9 @@ mod tests {
     }
 
     use super::{
-        Act, LEAD, Note, Place, Saving, Showing, Swipe, follow, keys_moved, merges, pushed_out,
-        save_news, shade, split, stack, stack_height, standing, stays, throws, times_out,
+        Act, LEAD, News, Note, Place, SHOW_FOR, Saving, Showing, Swipe, fade, follow, keys_moved,
+        merges, pushed_out, recede, save_news, split, stack, stack_height, standing, stays, throws,
+        times_out,
     };
     use crate::ui::controls::Size;
     use crate::ui::headless::Headless;
@@ -1781,6 +1966,150 @@ mod tests {
         h.press("enter");
         let leaving = h.read(|this, _, _| this.toasts.list.iter().all(|t| t.leaving));
         assert!(leaving);
+    }
+
+    // The focus-controls key goes to the newest toast's first button
+    // while one is up, so its Copy or Undo is reached before it goes.
+    // Pressed again it goes on to the window's buttons, and then back to
+    // where the keys were.
+    #[test]
+    fn the_focus_key_lands_on_the_newest_toast() {
+        let mut h = Headless::new();
+        h.bring_front();
+        h.steps("error=Couldn't_save_your_tabs:_the_disk_is_full");
+        let press = |h: &mut Headless| {
+            h.window.update(|this, window, cx| {
+                this.focus_controls(&crate::actions::FocusControls, window, cx)
+            });
+            h.window.draw();
+        };
+        let on_toast = |h: &mut Headless| h.read(|this, window, cx| this.keys_on_toast(window, cx));
+        press(&mut h);
+        assert_eq!(h.focused(), "control:Copy");
+        assert!(on_toast(&mut h));
+        press(&mut h);
+        assert!(h.focused().starts_with("control:"), "{}", h.focused());
+        assert!(!on_toast(&mut h), "{}", h.focused());
+        press(&mut h);
+        assert!(!h.focused().starts_with("control:"), "{}", h.focused());
+    }
+
+    // A toast that would go while the keys are on the window's buttons
+    // stays as long again. Typing elsewhere or a pointer move last, it
+    // goes on time.
+    #[test]
+    fn a_toast_waits_for_the_keys_on_the_way_to_it() {
+        // (keys on a button, the keyboard used last, stays longer)
+        for (on_button, typed, longer) in [
+            (true, true, true),
+            (false, true, false),
+            (true, false, false),
+        ] {
+            let mut h = Headless::new();
+            h.bring_front();
+            h.window.update(|_, _, cx| cx.set_reduce_motion(true));
+            if on_button {
+                h.window.update(|this, window, cx| {
+                    this.focus_controls(&crate::actions::FocusControls, window, cx)
+                });
+                assert!(h.focused().starts_with("control:"), "{}", h.focused());
+            }
+            h.steps("toast=Font_size_14");
+            if typed {
+                h.press("f20");
+            } else {
+                h.window
+                    .simulate_mouse_move(gpui_kit::point(gpui_kit::px(600.), gpui_kit::px(20.)));
+            }
+            let going =
+                |h: &mut Headless| h.read(|this, _, _| this.toasts.list.iter().all(|t| t.leaving));
+            h.wait(SHOW_FOR + Duration::from_millis(100));
+            let case = format!("on a button {on_button}, typed {typed}");
+            assert_eq!(going(&mut h), !longer, "{case}");
+            h.wait(SHOW_FOR);
+            assert!(going(&mut h) || h.read(|this, _, _| this.toasts.list.is_empty()));
+        }
+    }
+
+    // A tab's news that no notification said is said in the window while
+    // you are in it, once for the same news within notify's gap, and again
+    // once you have looked at the tab.
+    #[test]
+    fn a_tabs_news_is_said_once_and_only_in_the_window() {
+        let mut h = Headless::new();
+        h.bring_front();
+        let spec: kennel::state::TabSpec =
+            serde_json::from_str(r#"{"cwd":"/","provider":"claude","session":null}"#).unwrap();
+        let (id, name) = h.window.update(|this, _, _| {
+            let at = this.kennel.insert(spec, None);
+            (this.kennel.tabs[at].id, this.kennel.tabs[at].name())
+        });
+        let said = |h: &mut Headless| {
+            h.read(|this, _, _| {
+                (
+                    this.toasts.said.clone().map(|(text, _)| text),
+                    this.toasts.spoken,
+                )
+            })
+        };
+        let send = |h: &mut Headless, news: News, body: &str| {
+            let body = body.to_string();
+            h.window.update(|this, _, cx| {
+                // No session bus in a test, so no notification goes.
+                assert!(!this.send_news(id, news, body, None, cx));
+            });
+        };
+        send(&mut h, News::Braked, "Braked");
+        assert_eq!(said(&mut h), (None, 0));
+        send(&mut h, News::Waiting, "Claude is waiting on you");
+        let waiting = Some(format!("{name}: Claude is waiting on you"));
+        assert_eq!(said(&mut h), (waiting.clone(), 1));
+        // The same again, flipping back in, is held back.
+        send(&mut h, News::Waiting, "Claude is waiting on you");
+        assert_eq!(said(&mut h).1, 1);
+        // Other news is new.
+        send(&mut h, News::Failed, "Claude stopped on an error");
+        let (text, live) = h.read(|this, _, _| this.toasts.said.clone()).unwrap();
+        assert_eq!(text, format!("{name}: Claude stopped on an error"));
+        assert_eq!(live, gpui_kit::accesskit::Live::Assertive);
+        // Once you have looked at the tab, the same news is said again.
+        send(&mut h, News::Waiting, "Claude is waiting on you");
+        assert_eq!(said(&mut h), (waiting.clone(), 3));
+        h.window.update(|this, _, _| this.toasts.heard.seen(id));
+        send(&mut h, News::Waiting, "Claude is waiting on you");
+        assert_eq!(said(&mut h), (waiting, 4));
+        // With nothing else up, the stack still stands, empty, to carry it.
+        assert!(h.read(|this, _, _| this.toasts.list.is_empty()));
+        // Out of the window, nothing is said there.
+        h.send_back();
+        send(&mut h, News::Finished, "Claude finished");
+        assert_eq!(said(&mut h).1, 4);
+    }
+
+    // A toast and a tab's news reach a screen reader as live status
+    // lines with a name, which Narrator and Orca need, and a value, which
+    // VoiceOver reads; an error at once.
+    #[test]
+    fn what_is_said_is_a_named_live_status() {
+        use gpui_kit::accesskit::{Live, Node, Role};
+        let status = |live| {
+            let mut node = Node::new(Role::Status);
+            super::live_text(&mut node, "Copied", live);
+            node
+        };
+        for live in [Live::Polite, Live::Assertive] {
+            let node = status(live);
+            assert_eq!(node.label(), Some("Copied"));
+            assert_eq!(node.value(), Some("Copied"));
+            assert_eq!(node.live(), Some(live));
+        }
+        assert_eq!(super::toast_live(Note::Error, false), Live::Assertive);
+        assert_eq!(super::toast_live(Note::Info, false), Live::Polite);
+        assert_eq!(super::toast_live(Note::Error, true), Live::Off);
+        assert_eq!(super::spoken_live(News::Failed), Some(Live::Assertive));
+        assert_eq!(super::spoken_live(News::Waiting), Some(Live::Polite));
+        assert_eq!(super::spoken_live(News::Finished), Some(Live::Polite));
+        assert_eq!(super::spoken_live(News::Braked), None);
     }
 
     // A swipe that springs back leaves the toast's buttons to the keys:
@@ -1986,11 +2315,18 @@ mod tests {
             assert_eq!(place.depth, back.min(PEEKS_TOAST + 1) as f32, "{back}");
         }
         assert_eq!(PEEKS_TOAST, 3);
-        // Each step back is dimmer, and the one past the last peek is gone.
-        assert_eq!(shade(0.), 1.);
-        assert!((shade(1.) - (1. - DIM_TOAST)).abs() < 1e-6);
-        assert!(shade(2.) < shade(1.) && shade(3.) < shade(2.) && shade(3.) > 0.);
-        assert_eq!(shade(places[4].depth), 0.);
+        // Each step back is further in shade but as opaque, so nothing
+        // behind the stack shows through, and the one past the last peek
+        // is gone.
+        assert_eq!(recede(0.), 0.);
+        assert!((recede(1.) - DIM_TOAST).abs() < 1e-6);
+        assert!(recede(2.) > recede(1.) && recede(3.) > recede(2.) && recede(3.) < 1.);
+        assert_eq!(recede(places[4].depth), recede(3.));
+        for depth in [0., 0.5, 1., 2., 3.] {
+            assert_eq!(fade(depth), 1., "{depth}");
+        }
+        assert!(fade(3.5) > 0. && fade(3.5) < 1.);
+        assert_eq!(fade(places[4].depth), 0.);
         // Its height is the front's and the peeks above it, which is also
         // where the pointer fans it out.
         assert_eq!(

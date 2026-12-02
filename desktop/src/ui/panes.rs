@@ -878,6 +878,7 @@ impl Workspace {
         if let Some(id) = self.kennel.tab().map(|t| t.id) {
             self.attention.seen_tab(id);
             self.shown.seen(id);
+            self.toasts.heard.seen(id);
         }
         self.save(cx);
         self.focus_active(window, cx);
@@ -1421,8 +1422,7 @@ mod tests {
         assert!(workspace.contains("let on_screen = self.kennel.tabs_in_sight();"));
         let tabs = read("tabs.rs");
         assert!(
-            body(&tabs, "pub(super) fn send_news(")
-                .contains("in_sight: tab_in_sight(&self.kennel, id),")
+            body(&tabs, "fn notify_news(").contains("in_sight: tab_in_sight(&self.kennel, id),")
         );
     }
 

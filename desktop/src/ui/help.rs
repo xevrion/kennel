@@ -519,9 +519,10 @@ const APP: [Line; 5] = [
     Line::new("Settings", Keys::Main(&["settings"]), RUNS),
     Line::new("All Keys", Keys::Main(&["help"]), TEXT),
     // From there tab goes on through the buttons, and esc comes back.
+    // Every key, since a Mac laptop's f6 needs fn and the other doesn't.
     Line::new(
         "Move Focus to the Buttons",
-        Keys::Main(&["focus-controls"]),
+        Keys::Every("focus-controls"),
         TEXT,
     ),
     Line::new("Close a Dialog, Menu or Sheet", Keys::Cancel, TEXT),

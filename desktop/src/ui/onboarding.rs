@@ -164,7 +164,9 @@ impl Lesson {
                 }
             }
             Lesson::NeedsYou => "The tab waiting on you, or one that finished".into(),
-            Lesson::Keys => "The full list of keys".into(),
+            Lesson::Keys => {
+                keys::fill("The full list of keys[, and {focus-controls} reaches the buttons]")
+            }
         }
     }
 

@@ -669,9 +669,11 @@ impl Workspace {
                 this.glancing.alt_up();
             } else {
                 // Back from an editor, maybe with keys.json changed in it,
-                // or from System Settings with the scroll bars changed.
+                // or from System Settings with the scroll bars or reduce
+                // motion changed.
                 this.reread_keys(cx);
                 theme::sync_scrollbars(cx);
+                crate::platform::reread_motion(cx);
                 this.pick_up_on_return(window, cx);
                 // Committed in another terminal, say.
                 this.changes_in_sight(cx);

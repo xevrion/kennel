@@ -15,6 +15,14 @@ Every change you can see or feel in Kennel, newest first. The format follows
   own. This has not been tried with a screen reader yet.
 - With the sidebar hidden, the show sidebar button carries a small dot in the waiting color
   while any tab waits on you, and its name says how many.
+- `⌃⌘B` moves the keys to the window's buttons on a Mac, beside `⌘F6`, which needs `fn` on
+  a laptop. All Keys lists both.
+
+- Screen readers hear toasts as they show (an error at once), and a tab that starts waiting
+  on you, finishes or stops on an error while you are in the window, when no notification
+  went for it. The same news from a tab is said once until you look at it or a few seconds
+  pass, as a notification is. Not tried with VoiceOver, Orca or Narrator yet.
+
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents Kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
@@ -109,6 +117,15 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - The layout map in a split's pane headers marks the pane with the keys in the text color
   instead of the accent color, which in Kennel's own themes is the orange of a tab waiting
   on you.
+- `Ctrl+F6` (`⌃⌘B` or `⌘F6` on a Mac) lands on the newest toast's first button while one
+  is up, so its Undo or Copy can be reached before it goes; pressed again it goes on to the
+  window's buttons, and once more back to the terminal. A toast that would go while the
+  keys are on the window's buttons, or while a screen reader is on, stays as long again
+  first.
+
+- A toast's button, like “Wake Them” or “Undo”, has a quiet fill at rest, so it reads as a
+  button and not as more of the toast's words.
+
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
   Start menu, Task Manager, Scoop and winget say Kennel. Installing over kennel.app, with
@@ -362,6 +379,14 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - The keyboard's ring no longer fills a control with a clear face, such as a segment, a ghost
   button, a stepper or an off switch, in the accent, which left its words hard to read in every
   theme. It is an outline just inside the control's edge.
+- Kennel follows the system's reduce motion setting: System Settings › Accessibility ›
+  Display › “Reduce motion” on a Mac, “Reduce animation” on GNOME or the desktop portal's
+  reduced motion setting on other Linux desktops, and “Animation effects” off on Windows.
+  The sidebar's slide, the toasts, the segment thumbs and the spinners now hold still with
+  it on; until now it was never read. It is read again when it changes (on Windows, when
+  Kennel's window comes to the front). Not tried on Windows yet.
+- Toasts behind the newest one in the stack no longer let the sidebar show through them:
+  each stays opaque and shades a step further back.
 - The agent presets match their vendors' docs as of 2026-12-01: Copilot and Grok tabs are
   given a session id and wake into that session (checked against their docs, not yet tried
   with those CLIs), a Vibe tab wakes into its folder's latest session, and Cursor is named

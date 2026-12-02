@@ -22,6 +22,7 @@
 //! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order, a menu line's height, the mini window | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last, 28 px menu lines; the mini window an ordinary one the desktop stacks | the traffic lights in kennel's header, the app menu, main button last, 24 px menu lines; the mini window a non-activating pop-up panel on every Space | the native title bar and the window's edge, tinted to the theme through DWM, main button first, 28 px menu lines; the mini window a topmost tool window that clicks don't activate |
 //! | window: when scroll bars show (`scroll_bars`) | while the pointer is over a list, as GNOME's overlay ones (not read) | as System Settings › Appearance says | as Settings › Accessibility › Visual effects says |
 //! | a11y: the screen reader's view of the terminal (terminal/a11y.rs), the same code everywhere | AccessKit's AT-SPI adapter on the session bus; the terminal is an AT-SPI terminal | AccessKit's NSAccessibility; the terminal is a text area | AccessKit's UI Automation; the terminal is a document with a text pattern |
+//! | motion: whether the system asks for less motion, and when that changes | The settings portal's reduced-motion, or GNOME's enable-animations through it, and its SettingChanged | `accessibilityDisplayShouldReduceMotion`, and NSWorkspace's display options notification | `SPI_GETCLIENTAREAANIMATION`, read again when kennel's window comes to the front |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | fonts: the interface's sans (`ui_families`) | the desktop's own (`XDG_CURRENT_DESKTOP`: Adwaita Sans or Cantarell on GNOME, Ubuntu Sans on Ubuntu, Noto Sans on KDE), then the common ones | the system font (SF Pro) | the system font (Segoe UI) |
@@ -450,6 +451,58 @@ pub struct TitleBar {
     pub text: gpui_kit::Hsla,
     // The window's one-pixel edge, instead of the system's gray or accent.
     pub border: gpui_kit::Hsla,
+}
+
+// Motion: whether the system asks apps to keep motion down (reduce motion,
+// reduce animation, animation effects off), which gpui's reduce_motion
+// carries to every view: springs snap, folds and fades go at once and
+// spinners hold still (Workspace::calm, ui/motion.rs).
+//
+// - `reduced() -> Option<bool>`, async: the setting now, or None where
+//   kennel can't tell.
+// - `changes() -> Option<Boxed<()>>`, async: a stream that yields each time
+//   the setting may have changed, or None where nobody says. Once a run.
+pub use imp::motion;
+
+// The system says when the setting changes (motion::changes gave a
+// stream), so coming to the front needn't read it again.
+static MOTION_FOLLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Sets gpui's reduce_motion from the system's setting now, and again each
+// time the system says it changed, for as long as kennel runs.
+pub fn follow_motion(cx: &mut gpui_kit::App) {
+    use futures_lite::StreamExt;
+    cx.spawn(async move |cx| {
+        if let Some(reduced) = motion::reduced().await {
+            cx.update(|cx| cx.set_reduce_motion(reduced));
+        }
+        let Some(mut changes) = motion::changes().await else {
+            return;
+        };
+        MOTION_FOLLOWED.store(true, std::sync::atomic::Ordering::Relaxed);
+        while changes.next().await.is_some() {
+            if let Some(reduced) = motion::reduced().await {
+                cx.update(|cx| cx.set_reduce_motion(reduced));
+            }
+        }
+    })
+    .detach();
+}
+
+// The setting read again, as kennel's window comes to the front: where the
+// system says nothing of a change (Windows), one made in its settings
+// counts from then. Where it does, this reads nothing.
+pub fn reread_motion(cx: &mut gpui_kit::App) {
+    // Tests set it themselves, whatever this machine is set to.
+    if cfg!(test) || MOTION_FOLLOWED.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        if let Some(reduced) = motion::reduced().await {
+            cx.update(|cx| cx.set_reduce_motion(reduced));
+        }
+    })
+    .detach();
 }
 
 // Keys as the system reports them: `alt_sides()`, which Alt (Option) keys
