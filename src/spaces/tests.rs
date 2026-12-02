@@ -189,20 +189,23 @@ fn a_small_pane_area_shows_the_focused_column_or_pane() {
     let places = |shown: Vec<(usize, Rect)>| shown.into_iter().map(|(p, _)| p).collect::<Vec<_>>();
     // Room for all four.
     assert_eq!(
-        places(fitted(&grid, 3, AREA, 360.0, 200.0, false)),
+        places(fitted(&grid, &[3], AREA, 360.0, 200.0, false)),
         [0, 1, 2, 3]
     );
     // Too narrow for two columns: the focused one, at the full width.
     let narrow = Rect { w: 600.0, ..AREA };
-    let shown = fitted(&grid, 3, narrow, 360.0, 200.0, false);
+    let shown = fitted(&grid, &[3], narrow, 360.0, 200.0, false);
     assert_eq!(places(shown.clone()), [2, 3]);
     assert_eq!(shown[0].1.w, 600.0);
     // Too short for two stacked: only the focused one of each column, or
     // the top one where focus is elsewhere.
     let short = Rect { h: 300.0, ..AREA };
-    assert_eq!(places(fitted(&grid, 3, short, 360.0, 200.0, false)), [0, 3]);
+    assert_eq!(
+        places(fitted(&grid, &[3], short, 360.0, 200.0, false)),
+        [0, 3]
+    );
     // Zoomed, the focused pane alone fills the area.
-    let zoomed = fitted(&grid, 2, AREA, 360.0, 200.0, true);
+    let zoomed = fitted(&grid, &[2], AREA, 360.0, 200.0, true);
     assert_eq!(zoomed, [(2, AREA)]);
     // One pane is always shown, however small.
     let tiny = Rect {
@@ -211,7 +214,71 @@ fn a_small_pane_area_shows_the_focused_column_or_pane() {
         w: 10.0,
         h: 10.0,
     };
-    assert_eq!(places(fitted(&[], 0, tiny, 360.0, 200.0, false)), [0]);
+    assert_eq!(places(fitted(&[], &[0], tiny, 360.0, 200.0, false)), [0]);
+}
+
+// Three columns as two drops on one pane leave them, a half and two
+// quarters, in a pane area with room for two at 360 each.
+#[test]
+fn a_narrow_pane_area_shows_the_columns_it_has_room_for() {
+    let three = [column(0.5, None), column(0.25, None), column(0.25, None)];
+    let places = |shown: &[(usize, Rect)]| shown.iter().map(|(p, _)| *p).collect::<Vec<_>>();
+    let area = Rect { w: 968.0, ..AREA };
+    // The focused pane and the one kept after it, whatever their order.
+    let shown = fitted(&three, &[2, 0], area, 360.0, 200.0, false);
+    assert_eq!(places(&shown), [0, 2]);
+    assert!(shown.iter().all(|(_, r)| r.w >= 360.0), "{shown:?}");
+    let across: f32 = shown.iter().map(|(_, r)| r.w).sum();
+    assert!((across - 968.0).abs() < 0.01);
+    assert_eq!(shown[1].1.x, shown[0].1.w);
+    // With nothing else kept, the nearest to the focused one.
+    assert_eq!(
+        places(&fitted(&three, &[2], area, 360.0, 200.0, false)),
+        [1, 2]
+    );
+    assert_eq!(
+        places(&fitted(&three, &[0], area, 360.0, 200.0, false)),
+        [0, 1]
+    );
+    // Room for three at 360, though the quarters are narrower: all three,
+    // none under 360, the rest to the half.
+    let wider = Rect { w: 1100.0, ..AREA };
+    let shown = fitted(&three, &[2, 0], wider, 360.0, 200.0, false);
+    assert_eq!(places(&shown), [0, 1, 2]);
+    let widths: Vec<f32> = shown.iter().map(|(_, r)| r.w).collect();
+    assert_eq!(widths, [380.0, 360.0, 360.0]);
+    // Wide enough for every saved width: the saved layout, exactly.
+    let wide = Rect { w: 1600.0, ..AREA };
+    let shown = fitted(&three, &[2, 0], wide, 360.0, 200.0, false);
+    let saved: Vec<(usize, Rect)> = rects(&three, wide).into_iter().enumerate().collect();
+    assert_eq!(shown, saved);
+    // Room for one: the focused one, at the full width.
+    let one = Rect { w: 500.0, ..AREA };
+    let shown = fitted(&three, &[1, 0], one, 360.0, 200.0, false);
+    assert_eq!(shown, [(1, one)]);
+}
+
+// Dropping on a pane of a split too wide for the window goes by the panes
+// on screen, not where the hidden layout would put them.
+#[test]
+fn a_drop_aims_at_the_panes_on_screen() {
+    let three = Layout {
+        columns: vec![column(0.5, None), column(0.25, None), column(0.25, None)],
+        shown: vec![1, 2, 3],
+    };
+    let area = Rect { w: 968.0, ..AREA };
+    let drawn = fitted(&three.columns, &[2, 0], area, 360.0, 200.0, false);
+    // Inside what is drawn of the third pane, where the saved layout has
+    // the second. Its left edge would make a fourth column, so the drop
+    // takes the pane.
+    assert_eq!(drawn[1].0, 2);
+    assert!(drawn[1].1.contains((650.0, 300.0)));
+    let after = drop_in(&three, &drawn, area, (650.0, 300.0), &9).unwrap();
+    assert_eq!(after.shown, [1, 2, 9]);
+    assert_eq!(
+        drop_at(&three, area, (650.0, 300.0), &9).unwrap().shown,
+        [1, 9, 3]
+    );
 }
 
 #[test]

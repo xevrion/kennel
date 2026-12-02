@@ -35,9 +35,12 @@ use crate::actions::{
 use crate::app::{Aim, Kennel};
 use crate::terminal::{Room, TerminalView};
 
-// A pane needs room to be useful: its header and about eight rows. Below
-// that the pane area shows less (spaces::fitted), as the sidebar hides
-// itself in a narrow window.
+// A pane needs room to be useful: 40 columns of the 14 px font (8.4 px a
+// cell, inside the terminal's padding), as wide as an agent's prompt box
+// needs, and its header and about eight rows. Below that the pane area
+// shows fewer panes (spaces::fitted), as the sidebar hides itself in a
+// narrow window. Two fit beside the docked sidebar from a window 1032 px
+// wide, three from 1392.
 const MIN_W: f32 = 360.;
 const MIN_H: f32 = 200.;
 // How much of the pane's own fill lies over a terminal in a pane without
@@ -54,8 +57,7 @@ pub const MAP_ROOM: f32 = MAP_W + S8;
 // The widest the chip at the pointer gets before the name truncates.
 const CHIP_W: f32 = 240.;
 
-// Where one pane sits: its size, which window edges it touches, and
-// whether the pane area shows fewer panes than the layout has.
+// Where one pane sits: its size and which window edges it touches.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
     pub w: Pixels,
@@ -63,7 +65,6 @@ pub struct Frame {
     pub left: bool,
     pub right: bool,
     pub top: bool,
-    pub hiding: bool,
     // How many panes are out of sight, and the tab of the first of them
     // after this one, which the chip saying so brings in.
     pub hidden: usize,
@@ -82,6 +83,9 @@ pub struct Panes {
     // while its cards fade.
     pub held: Option<Held>,
     lit: Vec<u64>,
+    // How many panes letting go would leave out of sight, which the held
+    // tab's card says.
+    will_hide: usize,
     // Where each pane's close button was drawn, by its tab: a press there
     // leaves the keys where they are (render_side_pane).
     pub(super) closes: Rc<RefCell<HashMap<u64, Bounds<Pixels>>>>,
@@ -145,7 +149,6 @@ impl Workspace {
             left: true,
             right: true,
             top: true,
-            hiding: false,
             hidden: 0,
             next_hidden: None,
         }
@@ -259,15 +262,12 @@ impl Workspace {
     ) -> (Vec<AnyElement>, Vec<(u64, fx::Rect)>) {
         let t = t.clone();
         let focus = self.kennel.focused_place();
-        let shown = spaces::fitted(
-            &layout.columns,
-            focus,
-            area,
-            MIN_W,
-            MIN_H,
-            self.kennel.zoomed,
-        );
-        let hiding = shown.len() < layout.places();
+        let shown = self.kennel.fitted(&layout, area, (MIN_W, MIN_H));
+        // The dividers move the saved layout, so they are there only while
+        // it is what you see.
+        let saved = spaces::rects(&layout.columns, area);
+        let as_saved =
+            shown.len() == layout.places() && shown.iter().all(|&(p, r)| saved.get(p) == Some(&r));
         let places: Vec<usize> = shown.iter().map(|&(p, _)| p).collect();
         let (hidden, next_hidden) =
             out_of_room(layout.places(), focus, &places, self.kennel.zoomed);
@@ -297,7 +297,6 @@ impl Workspace {
                 left: r.x < 0.5,
                 top: r.y < 0.5,
                 right: r.x + r.w > area.w - 0.5,
-                hiding,
                 hidden,
                 next_hidden,
             };
@@ -330,9 +329,9 @@ impl Workspace {
                     .child(body),
             );
         }
-        let dividers: Vec<Stateful<Div>> = match hiding {
-            true => Vec::new(),
-            false => spaces::lines(&layout.columns)
+        let dividers: Vec<Stateful<Div>> = match as_saved {
+            false => Vec::new(),
+            true => spaces::lines(&layout.columns)
                 .into_iter()
                 .enumerate()
                 .map(|(n, line)| self.render_pane_divider(n, line, &layout.columns, area, &t, cx))
@@ -381,17 +380,21 @@ impl Workspace {
         (out, drawn)
     }
 
-    // The layout letting go would leave, as Kennel::land would make it.
-    fn landing(&self) -> Option<Layout<usize>> {
+    // The layout letting go would leave, as Kennel::land would make it,
+    // and where each of its panes a pane area of `area` would show is.
+    fn landing(&self, area: Rect) -> Option<(Layout<usize>, spaces::Drawn)> {
         let held = self.panes.held.as_ref()?;
-        self.kennel.landing(&self.held_tabs_of(held), held.aim()?)
+        let picked = self.held_tabs_of(held);
+        (self.kennel).landing_fitted(&picked, held.aim()?, area, (MIN_W, MIN_H))
     }
 
     // While a tab or pane is held over the panes, they stay where they are
     // and a preview of the layout letting go would leave is drawn over
     // them: a scrim, and a card for each pane at its final place, the held
     // tab's lit. The cards glide between layouts as the pointer moves
-    // between zones (Fx::cards), so you see the room being made. Moving
+    // between zones (Fx::cards), so you see the room being made. A pane the
+    // window has no room for has no card, and the held tab's card says how
+    // many will hide. Moving
     // the real terminals instead would resize their programs on every
     // move. `drawn` is where each tab is on screen now, where its card
     // starts.
@@ -404,12 +407,12 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Option<Div> {
         let calm = self.calm(cx);
-        match self.landing() {
-            Some(after) => {
-                let to: Vec<(u64, fx::Rect)> = (spaces::rects(&after.columns, area).into_iter())
-                    .zip(&after.shown)
-                    .map(|(r, &i)| (self.kennel.tabs[i].id, to_fx(r)))
+        match self.landing(area) {
+            Some((after, fitted)) => {
+                let to: Vec<(u64, fx::Rect)> = (fitted.iter())
+                    .map(|&(p, r)| (self.kennel.tabs[after.shown[p]].id, to_fx(r)))
                     .collect();
+                self.panes.will_hide = after.places() - fitted.len();
                 self.fx.cards(&to, drawn, calm);
                 self.panes.lit = self
                     .panes
@@ -426,9 +429,12 @@ impl Workspace {
         if cards.is_empty() || shown <= 0. {
             return None;
         }
-        let cards = cards
-            .into_iter()
-            .filter_map(|(id, r)| self.render_card_of(id, r, self.panes.lit.contains(&id), t));
+        let first = self.panes.lit.first().copied();
+        let note = will_hide(self.panes.will_hide);
+        let cards = cards.into_iter().filter_map(|(id, r)| {
+            let note = note.clone().filter(|_| Some(id) == first);
+            self.render_card_of(id, r, self.panes.lit.contains(&id), note, t)
+        });
         Some(
             div()
                 .absolute()
@@ -447,8 +453,16 @@ impl Workspace {
 
     // One pane of the preview: the tab's mark and name on a card, inset
     // from the pane's edges; the one the held tab would take is ringed in
-    // the accent, as a pane with files held over it is.
-    fn render_card_of(&self, id: u64, r: fx::Rect, lit: bool, t: &Tokens) -> Option<Div> {
+    // the accent, as a pane with files held over it is. `note` goes under
+    // the name.
+    fn render_card_of(
+        &self,
+        id: u64,
+        r: fx::Rect,
+        lit: bool,
+        note: Option<String>,
+        t: &Tokens,
+    ) -> Option<Div> {
         let tab = self.kennel.by_id(id)?;
         // The ring is a border only when lit; at rest the raised shadow's
         // edge outlines the card.
@@ -465,24 +479,40 @@ impl Workspace {
                 .w(px((r.w - 2. * S4).max(0.)))
                 .h(px((r.h - 2. * S4).max(0.)))
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(S8))
+                .gap(px(S4))
                 .px(px(S12))
                 .overflow_hidden()
                 .rounded(px(R_MD))
                 .bg(fill)
                 .when(lit, |el| el.border(stroke(2.)).border_color(accent))
                 .shadow(t.shadow(Elevation::Raised))
-                .child(marks::status(Shape::of(tab), t))
                 .child(
                     div()
-                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .max_w_full()
+                        .gap(px(S8))
+                        .child(marks::status(Shape::of(tab), t))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .typ(Type::BodyStrong)
+                                .text_color(t.text_primary)
+                                .child(tab.name()),
+                        ),
+                )
+                .children(note.map(|note| {
+                    div()
+                        .max_w_full()
                         .truncate()
-                        .typ(Type::BodyStrong)
-                        .text_color(t.text_primary)
-                        .child(tab.name()),
-                ),
+                        .typ(Type::Small)
+                        .text_color(t.text_secondary)
+                        .child(note)
+                })),
         )
     }
 
@@ -741,13 +771,22 @@ impl Workspace {
         let next = frame.next_hidden.filter(|_| focused && frame.hidden > 0)?;
         let label = hidden_label(frame.hidden);
         let tip = match frame.hidden {
-            1 => "1 pane is hidden until there is room. Click to show it.".to_string(),
-            n => format!("{n} panes are hidden until there is room. Click to show the next."),
+            1 => "1 pane is hidden until the window is wider. Click to show it.".to_string(),
+            n => format!("{n} panes are hidden until the window is wider. Click to show the next."),
         };
+        // Its words brighten with the fill under the pointer, so it reads as
+        // a button and not a count.
+        let strong = t.text_primary;
         Some(
             ghost_sm("hidden-panes", Role::Button, label.clone(), t)
+                .group("hidden-panes")
+                .cursor_pointer()
                 .tabular_nums()
-                .child(label)
+                .child(
+                    div()
+                        .group_hover("hidden-panes", move |s| s.text_color(strong))
+                        .child(label),
+                )
                 .tooltip(tooltip(tip, None))
                 .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1126,9 +1165,19 @@ fn out_of_room(
     (places.saturating_sub(shown.len()), next)
 }
 
-// "+2 hidden", on the chip in the focused pane's header.
+// "+2 Hidden", on the chip in the focused pane's header: a button, so in
+// Title Case.
 fn hidden_label(hidden: usize) -> String {
-    format!("+{hidden} hidden")
+    format!("+{hidden} Hidden")
+}
+
+// What the held tab's card says when letting go leaves panes out of sight.
+fn will_hide(panes: usize) -> Option<String> {
+    match panes {
+        0 => None,
+        1 => Some("1 pane will hide".to_string()),
+        n => Some(format!("{n} panes will hide")),
+    }
 }
 
 // What the chip takes in the header, with its gap, before layout.
@@ -1145,12 +1194,14 @@ fn press_takes_keys(at: Point<Pixels>, spared: &[Option<Bounds<Pixels>>]) -> boo
     !spared.iter().flatten().any(|b| b.contains(&at))
 }
 
-// What the map in a header says: where the pane is, and what is hidden.
-pub(super) fn map_label(kennel: &Kennel, place: usize, hiding: bool) -> String {
+// What the map in a header says: where the pane is, and how many are
+// hidden.
+pub(super) fn map_label(kennel: &Kennel, place: usize, hidden: usize) -> String {
     let at = format!("Pane {} of {}", place + 1, kennel.places());
-    match hiding {
-        true => format!("{at}. The others are hidden until there is room."),
-        false => at,
+    match hidden {
+        0 => at,
+        1 => format!("{at}. 1 is hidden until there is room."),
+        n => format!("{at}. {n} are hidden until there is room."),
     }
 }
 
@@ -1313,7 +1364,7 @@ mod tests {
         ];
         let rect = |w: f32, h: f32| Rect { x: 0., y: 0., w, h };
         let count = |area: Rect, zoomed: bool| {
-            let shown: Vec<usize> = fitted(&columns, 2, area, MIN_W, MIN_H, zoomed)
+            let shown: Vec<usize> = fitted(&columns, &[2], area, MIN_W, MIN_H, zoomed)
                 .into_iter()
                 .map(|(p, _)| p)
                 .collect();
@@ -1406,9 +1457,9 @@ mod tests {
         // same tabs and aim, and the release is caught wherever it lands.
         assert!(
             body(code, "fn landing(")
-                .contains("self.kennel.landing(&self.held_tabs_of(held), held.aim()?)")
+                .contains("landing_fitted(&picked, held.aim()?, area, (MIN_W, MIN_H))")
         );
-        assert!(body(code, "fn render_preview(").contains("match self.landing() {"));
+        assert!(body(code, "fn render_preview(").contains("match self.landing(area) {"));
         let go = body(code, "pub(super) fn let_go(");
         assert!(go.contains("let picked = self.held_tabs_of(&held);"));
         assert!(go.contains("if let Some(aim) = held.aim() {"));
@@ -1627,6 +1678,83 @@ mod tests {
         let_go(&mut h, left);
         assert_eq!(shown_ids(&mut h), vec![api, docs]);
         assert_eq!(open_id(&mut h), Some(api));
+    }
+
+    // The tabs drawn in a pane, left to right.
+    fn drawn_ids(h: &mut Headless) -> Vec<u64> {
+        h.read(|this, _, _| this.kennel.drawn.clone())
+    }
+
+    // A tab's row carried onto a point `x` of the way across the panes and
+    // let go there.
+    fn drop_row(h: &mut Headless, id: u64, x: f32) {
+        let row = row_of(h, id);
+        let to = pane_at(h, x);
+        let lifted = lift(h, row);
+        carry(h, lifted, to);
+        let_go(h, to);
+    }
+
+    fn resize(h: &mut Headless, w: f32) {
+        h.resize(size(px(w), px(800.)));
+    }
+
+    // A laptop's window, the sidebar docked: a tab dropped beside the one
+    // pane shows beside it.
+    #[test]
+    fn a_drop_on_one_pane_in_a_laptop_window_shows_both() {
+        let mut h = Headless::new();
+        resize(&mut h, 1280.);
+        let ((api, web), _, _) = api_and_web(&mut h, 0.85);
+        drop_row(&mut h, api, 0.85);
+        assert_eq!(shown_ids(&mut h), vec![web, api]);
+        assert_eq!(drawn_ids(&mut h), vec![web, api]);
+    }
+
+    // A second drop on api's pane makes three columns, which a window 1280
+    // wide has no room for: docs, just dropped, and api, which had the keys
+    // and was dropped on, stay; web hides, and says so before the drop and
+    // after it. A wider window brings it back, and the chip brings it in.
+    #[test]
+    fn a_drop_that_leaves_no_room_hides_the_pane_furthest_from_it() {
+        let mut h = Headless::new();
+        resize(&mut h, 1280.);
+        let ((api, web), _, _) = api_and_web(&mut h, 0.85);
+        drop_row(&mut h, api, 0.85);
+        let docs = h.window.update(|this, window, cx| {
+            let d = this.kennel.insert(sleeping("docs"), None);
+            let a = this.kennel.index_of(api).unwrap();
+            this.show(a, window, cx);
+            this.kennel.tabs[d].id
+        });
+        h.window.draw();
+        let row = row_of(&mut h, docs);
+        let to = pane_at(&mut h, 0.9);
+        let lifted = lift(&mut h, row);
+        carry(&mut h, lifted, to);
+        assert_eq!(
+            h.read(|this, _, _| this.panes.will_hide),
+            1,
+            "the preview says a pane will hide"
+        );
+        let_go(&mut h, to);
+        assert_eq!(shown_ids(&mut h), vec![web, api, docs]);
+        assert_eq!(open_id(&mut h), Some(docs));
+        assert_eq!(drawn_ids(&mut h), vec![api, docs]);
+        let frame = h.read(|this, _, _| this.panes.frame.expect("a split"));
+        assert_eq!((frame.hidden, frame.next_hidden), (1, Some(web)));
+        // Wide enough for three: all of them.
+        resize(&mut h, 1600.);
+        assert_eq!(drawn_ids(&mut h), vec![web, api, docs]);
+        // Back to 1280, the chip's press brings web in beside docs, which
+        // had the keys.
+        resize(&mut h, 1280.);
+        assert_eq!(drawn_ids(&mut h), vec![api, docs]);
+        h.window
+            .update(|this, window, cx| this.focus_pane_by_press(web, window, cx));
+        h.window.draw();
+        assert_eq!(open_id(&mut h), Some(web));
+        assert_eq!(drawn_ids(&mut h), vec![web, docs]);
     }
 
     // esc over the panes leaves what is on screen: web, which the press

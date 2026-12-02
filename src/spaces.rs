@@ -484,13 +484,13 @@ pub enum Zone {
 // The zone under the pointer, and the pane under it. The edge zones are the
 // outer third of a pane on each side, the left and right ones taking the
 // corners, and the strips at the pane area's far edges come first.
-pub fn zone_at(columns: &[Column], area: Rect, point: (f32, f32)) -> Option<(usize, Zone)> {
+// `drawn` is each place on screen and where (fitted), so a drop aims at
+// the panes you see when the window is too small for them all.
+pub fn zone_at(drawn: &[(usize, Rect)], area: Rect, point: (f32, f32)) -> Option<(usize, Zone)> {
     if !area.contains(point) {
         return None;
     }
-    let rects = rects(columns, area);
-    let pane = rects.iter().position(|r| r.contains(point))?;
-    let r = rects[pane];
+    let &(pane, r) = drawn.iter().find(|(_, r)| r.contains(point))?;
     let (x, y) = point;
     if x < area.x + STRIP {
         return Some((pane, Zone::End { right: false }));
@@ -526,7 +526,22 @@ pub fn drop_at<T: Clone + PartialEq>(
     point: (f32, f32),
     dragged: &T,
 ) -> Option<Layout<T>> {
-    let (pane, zone) = zone_at(&layout.columns, area, point)?;
+    let drawn: Vec<(usize, Rect)> = rects(&layout.columns, area)
+        .into_iter()
+        .enumerate()
+        .collect();
+    drop_in(layout, &drawn, area, point, dragged)
+}
+
+// drop_at for a pane area that shows `drawn` (fitted), not every pane.
+pub fn drop_in<T: Clone + PartialEq>(
+    layout: &Layout<T>,
+    drawn: &[(usize, Rect)],
+    area: Rect,
+    point: (f32, f32),
+    dragged: &T,
+) -> Option<Layout<T>> {
+    let (pane, zone) = zone_at(drawn, area, point)?;
     let after =
         dropped(layout, zone, dragged).or_else(|| dropped(layout, Zone::Middle(pane), dragged))?;
     (after != *layout).then_some(after)
@@ -654,84 +669,159 @@ pub fn even_line(columns: &mut [Column], line: Line) {
     }
 }
 
+// Each place a pane area shows and where, as fitted lays them out.
+pub type Drawn = Vec<(usize, Rect)>;
+
 // What a pane area of `area` shows: every pane, each at its rectangle,
 // when they all get at least `min_w` by `min_h`. Otherwise less, and the
-// saved layout stays as it is: too narrow, only the focused pane's column,
-// at the full width; a column too short for its two panes, only one of
-// them, the focused one where it is that column. `zoom` shows the focused
+// saved layout stays as it is. Too narrow, as many columns as get `min_w`
+// each, sharing the width by their saved widths but none under `min_w`:
+// those of the places in `keep` first, in its order, then the nearest to
+// the focused one. `keep` starts with the focused place, then the ones to
+// keep in sight after it (the pane a tab was just dropped beside, the tabs
+// you were on last). A column too short for its two panes shows the one
+// that comes first in `keep`, else its top one. `zoom` shows the focused
 // pane alone.
 pub fn fitted(
     columns: &[Column],
-    focus: usize,
+    keep: &[usize],
     area: Rect,
     min_w: f32,
     min_h: f32,
     zoom: bool,
-) -> Vec<(usize, Rect)> {
+) -> Drawn {
     let all = rects(columns, area);
-    let focus = focus.min(all.len().saturating_sub(1));
+    let last = all.len().saturating_sub(1);
+    let focus = keep.first().map_or(0, |&p| p.min(last));
     if zoom {
         return vec![(focus, area)];
     }
     let full = full(columns);
-    let narrow = full.iter().any(|c| c.width * area.w < min_w);
-    let (focus_column, _) = cell(columns, focus).unwrap_or((0, 0));
+    let spans = spans(&full, &all, keep, focus, area, min_w);
+    let rank = |place: usize| keep.iter().position(|&k| k == place).unwrap_or(usize::MAX);
     let mut out = Vec::new();
     for (c, column) in full.iter().enumerate() {
-        if narrow && c != focus_column {
+        let Some((x, w)) = spans[c] else {
             continue;
-        }
-        let (x, w) = if narrow {
-            (area.x, area.w)
-        } else {
-            let r = all[first_place(&full, c)];
-            (r.x, r.w)
         };
         let first = first_place(&full, c);
+        let whole = Rect {
+            x,
+            y: area.y,
+            w,
+            h: area.h,
+        };
         match column.split {
             Some(split) if split * area.h >= min_h && (1.0 - split) * area.h >= min_h => {
                 let top = split * area.h;
-                out.push((
-                    first,
-                    Rect {
-                        x,
-                        y: area.y,
-                        w,
-                        h: top,
-                    },
-                ));
+                out.push((first, Rect { h: top, ..whole }));
                 let below = Rect {
-                    x,
                     y: area.y + top,
-                    w,
                     h: area.h - top,
+                    ..whole
                 };
                 out.push((first + 1, below));
             }
             Some(_) => {
-                let shown = if focus == first + 1 { first + 1 } else { first };
-                out.push((
-                    shown,
-                    Rect {
-                        x,
-                        y: area.y,
-                        w,
-                        h: area.h,
-                    },
-                ));
+                let shown = if rank(first + 1) < rank(first) {
+                    first + 1
+                } else {
+                    first
+                };
+                out.push((shown, whole));
             }
-            None => out.push((
-                first,
-                Rect {
-                    x,
-                    y: area.y,
-                    w,
-                    h: area.h,
-                },
-            )),
+            None => out.push((first, whole)),
         }
     }
     out
+}
+
+// Where each column is drawn across, if it is: at its saved place when
+// every column gets `min_w`, else the columns that fit (see fitted).
+fn spans(
+    full: &[Column],
+    all: &[Rect],
+    keep: &[usize],
+    focus: usize,
+    area: Rect,
+    min_w: f32,
+) -> Vec<Option<(f32, f32)>> {
+    if full.iter().all(|c| c.width * area.w >= min_w) {
+        return (0..full.len())
+            .map(|c| {
+                let r = all[first_place(full, c)];
+                Some((r.x, r.w))
+            })
+            .collect();
+    }
+    let column_of = |place: usize| cell(full, place).map(|(c, _)| c);
+    let home = column_of(focus).unwrap_or(0);
+    let room = ((area.w / min_w).floor() as usize).clamp(1, full.len());
+    let mut order: Vec<usize> = keep.iter().filter_map(|&p| column_of(p)).collect();
+    let mut near: Vec<usize> = (0..full.len()).collect();
+    near.sort_by_key(|&c| c.abs_diff(home));
+    order.insert(0, home);
+    order.extend(near);
+    let mut picked = vec![false; full.len()];
+    let mut count = 0;
+    for c in order {
+        if count == room {
+            break;
+        }
+        if !picked[c] {
+            picked[c] = true;
+            count += 1;
+        }
+    }
+    let widths: Vec<f32> = (full.iter().zip(&picked))
+        .filter(|(_, p)| **p)
+        .map(|(c, _)| c.width)
+        .collect();
+    let mut shares = share(&widths, area.w, min_w).into_iter();
+    let mut x = area.x;
+    picked
+        .iter()
+        .map(|&p| {
+            p.then(|| {
+                let w = shares.next().unwrap_or(0.0);
+                x += w;
+                (x - w, w)
+            })
+        })
+        .collect()
+}
+
+// `total` shared by `widths`, but none under `least`: a share that would be
+// is `least`, and the rest is shared again by the others. Evenly when even
+// that can't give each `least`.
+fn share(widths: &[f32], total: f32, least: f32) -> Vec<f32> {
+    let n = widths.len();
+    if n as f32 * least >= total {
+        return vec![total / n.max(1) as f32; n];
+    }
+    let mut fixed = vec![false; n];
+    loop {
+        let free = total - least * fixed.iter().filter(|f| **f).count() as f32;
+        let sum: f32 = (widths.iter().zip(&fixed))
+            .filter(|(_, f)| !**f)
+            .map(|(w, _)| w)
+            .sum();
+        let mut more = false;
+        for (w, f) in widths.iter().zip(fixed.iter_mut()) {
+            if !*f && (sum <= 0.0 || w / sum * free < least) {
+                *f = true;
+                more = true;
+            }
+        }
+        if fixed.iter().all(|f| *f) {
+            return vec![total / n as f32; n];
+        }
+        if !more {
+            return (widths.iter().zip(&fixed))
+                .map(|(w, f)| if *f { least } else { w / sum * free })
+                .collect();
+        }
+    }
 }
 
 // ---- Which workspace and pane each tab is in -----------------------------
@@ -1254,6 +1344,24 @@ impl<T: Spec> World<'_, T> {
     // Drops a tab of the current workspace on the pane area (see drop_at);
     // focus goes with the dropped tab.
     pub fn drop(&mut self, area: Rect, point: (f32, f32), index: usize) -> bool {
+        let Some(layout) = self.layout(*self.current) else {
+            return false;
+        };
+        let drawn: Vec<(usize, Rect)> = rects(&layout.columns, area)
+            .into_iter()
+            .enumerate()
+            .collect();
+        self.drop_in(area, &drawn, point, index)
+    }
+
+    // drop for a pane area that shows `drawn` (fitted).
+    pub fn drop_in(
+        &mut self,
+        area: Rect,
+        drawn: &[(usize, Rect)],
+        point: (f32, f32),
+        index: usize,
+    ) -> bool {
         let space = *self.current;
         if index >= self.tabs.len() || self.space_of(index) != space {
             return false;
@@ -1261,7 +1369,7 @@ impl<T: Spec> World<'_, T> {
         let Some(layout) = self.layout(space) else {
             return false;
         };
-        let Some(after) = drop_at(&layout, area, point, &index) else {
+        let Some(after) = drop_in(&layout, drawn, area, point, &index) else {
             return false;
         };
         let focus = after.shown.iter().position(|&i| i == index).unwrap_or(0);

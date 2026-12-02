@@ -51,6 +51,21 @@ impl Headless {
         headless
     }
 
+    // The window resized to `size`, as the platform tells it. gpui's own
+    // simulate_resize can't reach the window while it holds the app.
+    pub fn resize(&mut self, size: Size<Pixels>) {
+        let handle: AnyWindowHandle = self.window.handle().into();
+        self._app
+            .update(|cx| {
+                cx.update_window(handle, |_, window, cx| {
+                    window.resize(size);
+                    window.bounds_changed(cx);
+                })
+            })
+            .unwrap();
+        self.window.draw();
+    }
+
     // Runs KENNEL_DEMO steps (ui/demo.rs), then draws, so the tab stops
     // and the key contexts are those of what is now on screen.
     pub fn steps(&mut self, steps: &str) {

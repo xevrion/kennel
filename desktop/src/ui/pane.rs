@@ -465,7 +465,7 @@ impl Workspace {
                 // Everything but the heading: the buttons and, without
                 // server decorations, the window's own.
                 // The buttons (tab_buttons), S2 apart, a split's map, and
-                // "+2 hidden" when panes are left out for room.
+                // "+2 Hidden" when panes are left out for room.
                 let toggle = slot(self.header_shape(tab), tab.awake(), focused);
                 let count = drawn_buttons(split, toggle.is_some()).len() as f32;
                 let taken = count * BUTTON
@@ -520,7 +520,7 @@ impl Workspace {
                 };
                 let map = split.then(|| {
                     let at = self.kennel.place_of(index).unwrap_or(0);
-                    let tip = super::panes::map_label(&self.kennel, at, frame.hiding);
+                    let tip = super::panes::map_label(&self.kennel, at, frame.hidden);
                     // The map is the pane's handle in every header: the
                     // rest of a top header moves the window.
                     let map = div()

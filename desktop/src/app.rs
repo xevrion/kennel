@@ -722,6 +722,10 @@ pub struct Kennel {
     // The focused pane alone fills the pane area (zoom-pane), for this run
     // only; the layout itself stays as saved.
     pub zoomed: bool,
+    // The tab last dropped on the panes and the tab of the pane it was
+    // dropped on, which stays in sight beside it while it has the keys in a
+    // window too small for every pane (spaces::fitted).
+    beside: Option<(u64, u64)>,
     // A tab whose row is being dragged keeps its row while it is held
     // (Workspace::reopen_under_drag).
     pub held_row: Option<u64>,
@@ -870,6 +874,7 @@ impl Kennel {
             hide_asleep: false,
             book: Book::default(),
             zoomed: false,
+            beside: None,
             held_row: None,
             drawn: Vec::new(),
             home,
@@ -4565,7 +4570,7 @@ impl Kennel {
         let (min_w, min_h) = room.min;
         if let Some((lanes, place)) = self.lanes_ahead {
             let layout = Layout::side_by_side(vec![(); lanes])?;
-            let drawn = spaces::fitted(&layout.columns, 0, room.area, min_w, min_h, self.zoomed);
+            let drawn = spaces::fitted(&layout.columns, &[0], room.area, min_w, min_h, self.zoomed);
             let pane = |place: usize| drawn.iter().find(|(p, _)| *p == place).map(|(_, r)| *r);
             return pane(place).or_else(|| pane(0)).map(|rect| room.grid(rect));
         }
@@ -4573,7 +4578,7 @@ impl Kennel {
             return Some(room.grid(room.area));
         };
         let focus = self.focused_place();
-        let drawn = spaces::fitted(&layout.columns, focus, room.area, min_w, min_h, self.zoomed);
+        let drawn = self.fitted(&layout, room.area, room.min);
         let pane = |place: usize| drawn.iter().find(|(p, _)| *p == place).map(|(_, r)| *r);
         let own = layout.shown.iter().position(|&i| i == index).and_then(pane);
         own.or_else(|| pane(focus)).map(|rect| room.grid(rect))
@@ -4588,6 +4593,82 @@ impl Kennel {
             self.focus_moved(before);
         }
         shown
+    }
+
+    // The panes of `layout`, the one on screen, that a pane area of `area`
+    // shows, and where (spaces::fitted).
+    pub fn fitted(
+        &self,
+        layout: &Layout<usize>,
+        area: spaces::Rect,
+        min: (f32, f32),
+    ) -> Vec<(usize, spaces::Rect)> {
+        let beside = (self.beside)
+            .filter(|&(dropped, _)| self.tab().is_some_and(|t| t.id == dropped))
+            .and_then(|(_, by)| self.index_of(by));
+        let mut first = vec![self.active];
+        first.extend(beside);
+        let keep = self.keep(layout, self.focused_place(), &first, None);
+        spaces::fitted(&layout.columns, &keep, area, min.0, min.1, self.zoomed)
+    }
+
+    // The places of `layout` in the order they keep their room when the
+    // window is too small for all of them: `focus`, the tabs in `first`,
+    // then the tabs you were on most recently, `just_left` (the tab with
+    // the keys now, which a drop takes from it) before them all.
+    fn keep(
+        &self,
+        layout: &Layout<usize>,
+        focus: usize,
+        first: &[usize],
+        just_left: Option<usize>,
+    ) -> Vec<usize> {
+        let mut keep = vec![focus];
+        let place = |index: &usize| layout.shown.iter().position(|i| i == index);
+        keep.extend(first.iter().chain(&just_left).filter_map(place));
+        let mut rest: Vec<(usize, Instant)> = (layout.shown.iter().enumerate())
+            .filter_map(|(p, &i)| Some((p, self.tabs.get(i)?.left?)))
+            .collect();
+        rest.sort_by_key(|&(_, left)| std::cmp::Reverse(left));
+        keep.extend(rest.into_iter().map(|(p, _)| p));
+        let mut seen = HashSet::new();
+        keep.retain(|p| seen.insert(*p));
+        keep
+    }
+
+    // The tab of the pane on screen at `at` in `area`, which a drop there
+    // lands beside or in.
+    fn pane_under(&self, now: &Layout<usize>, area: spaces::Rect, at: (f32, f32)) -> Option<usize> {
+        let (place, _) = spaces::zone_at(&self.drawn_in(now, area), area, at)?;
+        now.shown.get(place).copied()
+    }
+
+    // The panes letting go of `picked` at `aim` would leave on screen, in a
+    // pane area of `area` with panes at least `min`: the landing layout,
+    // and where each of its panes it shows is. The dropped tab, the pane it
+    // lands beside and the one you were in stay in sight.
+    pub fn landing_fitted(
+        &self,
+        picked: &[usize],
+        aim: Aim,
+        area: spaces::Rect,
+        min: (f32, f32),
+    ) -> Option<(Layout<usize>, spaces::Drawn)> {
+        let after = self.landing(picked, aim)?;
+        let first: Vec<usize> = match (aim, picked) {
+            (Aim::Panes { area: on, at }, [one]) => {
+                let by = self.shown().and_then(|now| self.pane_under(&now, on, at));
+                std::iter::once(*one).chain(by).collect()
+            }
+            (Aim::Panes { .. }, many) => many.to_vec(),
+            (Aim::Sidebar, _) => vec![self.active],
+        };
+        let focus = (after.shown.iter())
+            .position(|i| first.first() == Some(i))
+            .unwrap_or(0);
+        let keep = self.keep(&after, focus, &first, Some(self.active));
+        let drawn = spaces::fitted(&after.columns, &keep, area, min.0, min.1, false);
+        Some((after, drawn))
     }
 
     // The layout letting go of `picked` (tabs by index, in sidebar order)
@@ -4608,7 +4689,10 @@ impl Kennel {
                 after.close(after.shown.iter().position(|i| i == one)?)?;
                 after
             }
-            (Aim::Panes { area, at }, [one]) => return spaces::drop_at(&now, area, at, one),
+            (Aim::Panes { area, at }, [one]) => {
+                let drawn = self.drawn_in(&now, area);
+                return spaces::drop_in(&now, &drawn, area, at, one);
+            }
             (Aim::Panes { .. }, many) => Layout::side_by_side(many.to_vec())?,
             (Aim::Sidebar, _) => return None,
         };
@@ -4625,7 +4709,17 @@ impl Kennel {
         let before = self.active;
         let landed = match (aim, picked) {
             (Aim::Sidebar, &[one]) => return self.close_pane_of(one),
-            (Aim::Panes { area, at }, &[one]) => self.world().drop(area, at, one),
+            (Aim::Panes { area, at }, &[one]) => {
+                let now = self.shown();
+                let by = (now.as_ref()).and_then(|now| self.pane_under(now, area, at));
+                let drawn = now.map(|now| self.drawn_in(&now, area)).unwrap_or_default();
+                let dropped = self.world().drop_in(area, &drawn, at, one);
+                if dropped {
+                    let id = |i: usize| self.tabs.get(i).map(|t| t.id);
+                    self.beside = id(one).zip(by.and_then(id));
+                }
+                dropped
+            }
             (Aim::Panes { .. }, many) => self.world().side_by_side(many),
             (Aim::Sidebar, _) => false,
         };
@@ -4634,6 +4728,18 @@ impl Kennel {
             self.focus_moved(before);
         }
         landed
+    }
+
+    // Where each pane of `now` is drawn in `area`, as the last frame drew
+    // them: every pane at its place before anything is laid out.
+    fn drawn_in(&self, now: &Layout<usize>, area: spaces::Rect) -> Vec<(usize, spaces::Rect)> {
+        match &self.room {
+            Some(room) => self.fitted(now, area, room.min),
+            None => spaces::rects(&now.columns, area)
+                .into_iter()
+                .enumerate()
+                .collect(),
+        }
     }
 
     // The keys stay with the tab that had them.
