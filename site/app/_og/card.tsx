@@ -25,7 +25,7 @@ const C = {
   selected: "#272627",
   fg: "#edece7",
   muted: "#a4a39d",
-  asleep: "#7e7e7c",
+  asleep: "#acaba9",
   line: "rgba(237,236,231,0.08)",
   border: "rgba(237,236,231,0.12)",
   working: "#f6f1e4",
@@ -139,7 +139,7 @@ const SIDEBAR: { folder?: string; rows: Row[] }[] = [
   {
     folder: "site",
     rows: [
-      { name: "hero copy", status: "waiting", agent: "claude", when: "38s" },
+      { name: "hero copy", status: "waiting", agent: "claude", when: "Waiting" },
       { name: "dark mode", status: "asleep", agent: "claude" },
     ],
   },
@@ -182,12 +182,21 @@ function SidebarRow({ row, width }: { row: Row; width: number }) {
         fontSize: 14,
       }}
     >
-      <div style={{ display: "flex", width: 20 }}>{asleep ? null : <Mark status={row.status} />}</div>
+      {/* A mark only when it says something, as in the app. */}
+      <div style={{ display: "flex", width: 20 }}>
+        {row.status === "working" || row.status === "waiting" ? <Mark status={row.status} /> : null}
+      </div>
       <div style={{ display: "flex", marginRight: 8 }}>
         <Glyph agent={row.agent} color={asleep ? C.asleep : C.muted} />
       </div>
       <span style={{ display: "flex", flex: 1 }}>{row.name}</span>
-      {row.when ? <span style={{ color: C.muted, fontSize: 12.5, marginRight: 8 }}>{row.when}</span> : null}
+      {row.when && row.status === "waiting" ? (
+        <span style={{ display: "flex", color: C.warn, background: "rgba(255,162,26,0.14)", borderRadius: 4, padding: "1px 4px", fontSize: 12.5, marginRight: 8 }}>
+          {row.when}
+        </span>
+      ) : row.when ? (
+        <span style={{ color: C.muted, fontSize: 12.5, marginRight: 8 }}>{row.when}</span>
+      ) : null}
     </div>
   );
 }
@@ -212,7 +221,7 @@ function Window() {
       <div style={{ display: "flex", flexDirection: "column", width: 272, padding: "14px 8px" }}>
         <div style={{ display: "flex", alignItems: "center", height: 30, padding: "0 12px", marginBottom: 8 }}>
           <span style={{ color: C.fg, fontSize: 15, fontWeight: 500 }}>kennel</span>
-          <span style={{ color: C.muted, fontSize: 13.5, marginLeft: 10 }}>1 working</span>
+          <span style={{ color: C.warn, fontSize: 13.5, marginLeft: 10 }}>1 waiting</span>
         </div>
         {SIDEBAR.map((group, i) => (
           <div key={i} style={{ display: "flex", flexDirection: "column", marginTop: i === 0 ? 0 : 10 }}>
@@ -255,10 +264,13 @@ function Window() {
             fontSize: 14,
           }}
         >
+          <div style={{ display: "flex", marginRight: 10 }}>
+            <Glyph agent="claude" color={C.muted} />
+          </div>
           <span style={{ color: C.muted }}>api</span>
           <span style={{ color: C.asleep, margin: "0 7px" }}>/</span>
           <span style={{ color: C.fg, fontWeight: 500 }}>fix login 500</span>
-          <span style={{ color: C.asleep, fontFamily: "Geist Mono", fontSize: 12.5, marginLeft: 12 }}>~/Coding/api</span>
+          <span style={{ color: C.muted, fontSize: 13, marginLeft: 12 }}>~/Coding/api</span>
           <div style={{ display: "flex", alignItems: "center", gap: 7, marginLeft: 14, color: C.muted, fontSize: 13 }}>
             <Mark status="working" px={11} />
             <span>Working</span>
