@@ -111,6 +111,8 @@ export function SidebarHeader({
           onClick={onCount}
           data-lit={countLit}
           aria-label={`${n} ${word}: show usage`}
+          aria-expanded={countLit}
+          aria-controls={USAGE_ID}
           className={`${css.ghost} focus-inset relative ml-1 flex h-7 items-center rounded-[6px] px-2 text-[13px] font-medium ${tone} pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0 pointer-coarse:before:content-['']`}
         >
           {count}
@@ -229,6 +231,8 @@ export function UsageMeter({ lit, onOpen }: { lit: boolean; onOpen?: () => void 
       onClick={onOpen}
       data-lit={lit}
       aria-label={`Plan usage. ${said}`}
+      aria-expanded={lit}
+      aria-controls={USAGE_ID}
       className={`${css.ghost} focus-inset mx-2 mt-1 flex flex-none flex-col justify-center rounded-[6px] px-3 py-1 text-left`}
     >
       {METER.map((m) => (
@@ -471,10 +475,17 @@ export function AsleepPane({ def, compact }: { def: TabDef; compact: boolean }) 
           ))}
       </div>
       <div className="flex flex-none justify-center px-3 pb-3">
-        <div className={`flex w-full max-w-[480px] items-center gap-2 rounded-[10px] py-1.5 pr-1.5 pl-4 ${LAYER}`}>
-          <p className="min-w-0 flex-1 truncate text-[13px] text-app-muted">Asleep</p>
-          <span className="flex h-7 flex-none items-center rounded-[6px] bg-app-accent px-3 text-[13px] font-medium text-app-bg">Wake</span>
-          <span className="flex h-7 flex-none items-center rounded-[6px] px-3 text-[13px] text-app-muted">Close Tab</span>
+        <div className={`flex w-full max-w-[480px] items-center gap-2 rounded-[12px] py-1.5 pr-1.5 pl-4 ${LAYER}`}>
+          <p className="min-w-0 flex-1 truncate text-[13px] text-app-secondary">Asleep</p>
+          {/* The focused pane's buttons name their keys, as the app's do. */}
+          <span className="flex h-7 flex-none items-center gap-2 rounded-[6px] bg-app-accent px-3 text-[13px] font-medium text-app-bg">
+            Wake
+            {!compact && <span className="text-[12px] font-normal opacity-70">Enter</span>}
+          </span>
+          <span className="flex h-7 flex-none items-center gap-2 rounded-[6px] px-3 text-[13px] text-app-secondary">
+            Close Tab
+            {!compact && <AppKeys keys="alt+w" />}
+          </span>
         </div>
       </div>
     </div>
@@ -662,15 +673,18 @@ export function AccountHead({ agent, account, name, plan }: { agent: "claude" | 
   );
 }
 
+export const USAGE_ID = "hero-usage";
+
 export function UsagePopover({ open, bottom }: { open: boolean; bottom: number }) {
   return (
     <div
+      id={USAGE_ID}
       data-open={open}
       inert={!open}
       aria-hidden={!open}
       role="group"
       aria-label="Plan Usage"
-      className={`${css.popover} absolute left-2 z-20 w-[356px] max-w-[calc(100%-16px)] rounded-[8px] ${LAYER}`}
+      className={`${css.popover} absolute left-2 z-20 w-[332px] max-w-[calc(100%-16px)] rounded-[8px] ${LAYER}`}
       style={{ bottom }}
     >
       {LIMITS.map((a, k) => (
@@ -681,7 +695,7 @@ export function UsagePopover({ open, bottom }: { open: boolean; bottom: number }
               <LimitLine key={r.name} {...r} grow={open} />
             ))}
           </div>
-          <p className="mt-1 truncate text-[12px] text-app-muted">{a.note}</p>
+          <p className="mt-1 text-[12px] text-app-muted">{a.note}</p>
         </div>
       ))}
       <div className="flex h-9 items-center justify-end gap-4 border-t border-app-line px-3 text-[12px] text-app-secondary">
