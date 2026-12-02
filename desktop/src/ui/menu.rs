@@ -937,8 +937,10 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         None,
         Some((Item::MoveMenu, true)),
     ]);
+    // Saving the folder's tabs as a set goes with moving the folder, not
+    // in a group of one between two separators.
     let has_tabs = kennel.in_folder(&folder.id).next().is_some();
-    entries.extend([None, Some((Item::SaveSet, has_tabs))]);
+    entries.push(Some((Item::SaveSet, has_tabs)));
     if sets::find(&kennel.sets, &folder.name).is_some() {
         entries.push(Some((Item::DeleteSet, true)));
     }
@@ -2247,13 +2249,14 @@ fn draw_menu(
 ) -> Div {
     let opened = look.sub.as_ref().map(|sub| sub.at);
     let read_as_focused = focused_line(look);
+    let chevrons = has_chevrons(&look.lines);
     let main: Vec<AnyElement> = look
         .lines
         .iter()
         .enumerate()
         .map(|(i, line)| {
             let focused = read_as_focused == Some((false, i));
-            draw_line(i, line, false, opened, focused, t, cx)
+            draw_line(i, line, Lines::main(chevrons), opened, focused, t, cx)
         })
         .collect();
     let sub = look.sub.as_ref().map(|sub| {
@@ -2266,13 +2269,14 @@ fn draw_menu(
             look.sub_bottom,
             look.sub_ceiling,
         );
+        let chevrons = has_chevrons(&sub.lines);
         let rows: Vec<AnyElement> = sub
             .lines
             .iter()
             .enumerate()
             .map(|(i, line)| {
                 let focused = read_as_focused == Some((true, i));
-                draw_line(i, line, true, None, focused, t, cx)
+                draw_line(i, line, Lines::sub(chevrons), None, focused, t, cx)
             })
             .collect();
         // A menu of its own, named by the line that opens it.
@@ -2307,6 +2311,15 @@ fn draw_menu(
         .on_children_prepainted(move |children, _, _| sub_bounds.set(children.get(1).copied()))
 }
 
+// A menu with a line that opens a submenu keeps a chevron's column at the
+// end of every line, so the keys end on one edge whether or not a chevron
+// follows them.
+fn has_chevrons(lines: &[Line]) -> bool {
+    lines
+        .iter()
+        .any(|line| line.item.is_some_and(Item::opens_sub))
+}
+
 // The one line a screen reader reads as focused, as (in the submenu,
 // index): the submenu's highlighted line while it has one, else the menu's.
 // The line that opened the submenu stays highlighted beside it, but only one
@@ -2319,10 +2332,34 @@ fn focused_line(look: &MenuLook) -> Option<(bool, usize)> {
     }
 }
 
+// Which of the two menus a line is drawn in, and whether that menu keeps a
+// chevron's column on every line (has_chevrons).
+#[derive(Clone, Copy)]
+struct Lines {
+    sub: bool,
+    chevrons: bool,
+}
+
+impl Lines {
+    fn main(chevrons: bool) -> Lines {
+        Lines {
+            sub: false,
+            chevrons,
+        }
+    }
+
+    fn sub(chevrons: bool) -> Lines {
+        Lines {
+            sub: true,
+            chevrons,
+        }
+    }
+}
+
 fn draw_line(
     index: usize,
     line: &Line,
-    sub: bool,
+    lines: Lines,
     // The line whose submenu is open.
     opened: Option<usize>,
     // Read as the focused line (focused_line).
@@ -2330,6 +2367,7 @@ fn draw_line(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
+    let Lines { sub, chevrons } = lines;
     let Some(item) = line.item else {
         // Inset S8 from the menu's sides, past its S4 of padding, so it
         // reads as a pause between groups rather than a cut through them.
@@ -2417,11 +2455,16 @@ fn draw_line(
         .when(!keys.is_empty() && line.why_off.is_empty(), |el| {
             el.child(key_text(keys, quiet).when(dim, |el| el.opacity(DISABLED)))
         })
-        .when(item.opens_sub(), |el| {
-            el.child(
-                icon("icons/chevron-right.svg", ICON_SM, quiet)
-                    .when(dim, |el| el.opacity(DISABLED)),
-            )
+        .when(chevrons, |el| {
+            el.child(div().flex().flex_none().justify_end().w(px(ICON)).when(
+                item.opens_sub(),
+                |el| {
+                    el.child(
+                        icon("icons/chevron-right.svg", ICON_SM, quiet)
+                            .when(dim, |el| el.opacity(DISABLED)),
+                    )
+                },
+            ))
         });
     if !line.enabled {
         return el.into_any_element();
@@ -2590,6 +2633,32 @@ mod tests {
     use super::{Line, MenuLook, SubLook, focused_line};
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
+
+    // Saving a folder's tabs as a set sits with moving the folder, not in
+    // a group of one, and a menu with a submenu keeps the chevron's column
+    // on every line.
+    #[test]
+    fn the_folder_menu_groups_saving_a_set_with_moving() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        kennel.new_folder("api");
+        let entries = super::folder_entries(&kennel, 0);
+        let at = |item: Item| {
+            entries
+                .iter()
+                .position(|e| e.is_some_and(|(i, _)| i == item))
+        };
+        let save = at(Item::SaveSet).unwrap();
+        assert_eq!(at(Item::MoveMenu), Some(save - 1));
+        // Then the pause before deleting the folder, alone at the foot.
+        assert_eq!(entries[save + 1], None);
+        let drawn = lines(&entries, None, false, false, &kennel);
+        assert!(super::has_chevrons(&drawn));
+        let plain = vec![Some((Item::NewTab, true)), Some((Item::NewFolder, true))];
+        assert!(!super::has_chevrons(&lines(
+            &plain, None, false, false, &kennel
+        )));
+    }
 
     // The + button's menu: a tab or a folder, each with its key.
     #[test]

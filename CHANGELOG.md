@@ -389,6 +389,9 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - The usage popover rises from the meter at the sidebar's foot whenever the meter shows, also
   when its key or the awake count opens it. Screen readers read it as “Plan Usage”, with each
   limit as a meter with its figure and when it resets.
+- In a menu with submenus every line keeps room for the chevron, so the keys line up whether
+  or not a chevron follows them. “Save tabs as a set…” joins “Move” in a folder's menu
+  instead of a group of its own.
 
 ### Fixed
 
