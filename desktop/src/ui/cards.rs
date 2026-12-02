@@ -19,9 +19,9 @@ use super::settings::Section;
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_LIST_ROW, ICON, ICON_EMPTY, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S12, S16, S24,
-    S32, Type, TypeExt, W_EMPTY_LINE,
+    S32, Type, TypeExt, W_EMPTY_LINE, text_width,
 };
-use super::theme::{self, Elevation, MONO_AVG, Tokens};
+use super::theme::{self, Elevation, Tokens, UI_AVG};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
 use crate::app::{Slept, Status, Tab, folder_gone_text};
@@ -52,6 +52,8 @@ const COUNT_FROM: usize = 6;
 const LAST_LINES: usize = 8;
 // The age column on a recent session's row.
 const AGE: f32 = 40.;
+// The most of a recent session's row its title keeps from its path.
+const TITLE_SHARE: f32 = 0.55;
 
 // The mark's size on the welcome.
 const MARK_SIZE: f32 = 40.;
@@ -70,6 +72,9 @@ pub struct Welcome {
     // "Open Session…" was on screen, so it stays (offers_open).
     open_shown: bool,
     selected: Option<usize>,
+    // The arrow keys moved in the recent sessions, so the one they are on
+    // is highlighted. Until then nothing in the list looks chosen.
+    keyed: bool,
     // A frame went by before the recent sessions were known, so they fade
     // in when they come.
     waited: bool,
@@ -775,14 +780,21 @@ impl Workspace {
         }
         let now = SystemTime::now();
         // Title and path share what the card's padding, the row's, the
-        // mark, the gaps and the age leave.
+        // mark, the gaps and the age leave. The path is a place, so it is
+        // in the interface's sans, as in the picker; it takes what its
+        // title leaves, and is cut in the middle only when the title needs
+        // more than TITLE_SHARE of the row.
         let text = width - px(2. * S6 + 2. * S12 + ICON + 3. * S8 + AGE);
-        let path_chars = ((text * 0.45) / px(MONO_AVG)).floor().max(6.) as usize;
         let reopen = keys::first("wake-tab");
+        // The highlight shows once the arrow keys are in the list; before
+        // that enter still reopens the newest (welcome_keys).
+        let keyed = self.welcome.keyed;
         let rows = list.into_iter().enumerate().map(|(i, session)| {
-            let selected = self.welcome.selected == Some(i);
+            let selected = keyed && self.welcome.selected == Some(i);
             let path = tilde(&session.cwd, &self.kennel.home);
             let label = self.kennel.label(session).to_string();
+            let title = px(text_width(&label, UI_AVG)).min(text * TITLE_SHARE);
+            let path_chars = ((text - title) / px(UI_AVG)).floor().max(6.) as usize;
             let row = row(("recent", i), selected, H_LIST_ROW, t)
                 .w_full()
                 .px(px(S12))
@@ -800,7 +812,7 @@ impl Workspace {
                 .child(
                     div()
                         .flex_none()
-                        .typ(Type::Mono)
+                        .typ(Type::Small)
                         .text_color(t.text_muted)
                         .child(middle(&path, path_chars)),
                 )
@@ -896,6 +908,7 @@ impl Workspace {
             return;
         };
         self.welcome.selected = None;
+        self.welcome.keyed = false;
         self.open_looked(session, None, window, cx);
     }
 
@@ -916,12 +929,9 @@ impl Workspace {
             if count == 0 || e.keystroke.modifiers.modified() {
                 return;
             }
-            let next = match this.welcome.selected {
-                None if step > 0 => 0,
-                None => count - 1,
-                Some(i) => (i as isize + step).rem_euclid(count as isize) as usize,
-            };
+            let next = next_recent(this.welcome.selected, this.welcome.keyed, step, count);
             this.welcome.selected = Some(next);
+            this.welcome.keyed = true;
             cx.stop_propagation();
             cx.notify();
         }))
@@ -930,6 +940,18 @@ impl Workspace {
                 this.open_recent(i, window, cx);
             }
         }))
+    }
+}
+
+// Where an arrow press takes the welcome's highlight among `count` recent
+// sessions. The first one lands on the newest, down, or on the oldest, up,
+// whatever enter would have reopened before it; after that it steps, round
+// at the ends.
+fn next_recent(selected: Option<usize>, keyed: bool, step: isize, count: usize) -> usize {
+    match (selected, keyed) {
+        (_, false) if step > 0 => 0,
+        (None, _) | (_, false) => count - 1,
+        (Some(i), true) => (i as isize + step).rem_euclid(count as isize) as usize,
     }
 }
 
@@ -1250,7 +1272,7 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 mod tests {
     use super::{
         Below, Shows, Welcome, below, counts, folder_gone, found, found_line, found_opacity,
-        offers_open, shows, state_words,
+        next_recent, offers_open, shows, state_words,
     };
     use crate::app::{Slept, Status};
     use std::time::Duration;
@@ -1457,6 +1479,20 @@ mod tests {
             Some("Kennel found 1 Claude session on this computer")
         );
         assert_eq!(found_line(0, 0), None);
+    }
+
+    // Nothing in the welcome's list looks chosen until an arrow moves into
+    // it: the first press down lands on the newest, the one enter reopens
+    // before any key, and up on the oldest; then they step round.
+    #[test]
+    fn the_first_arrow_lands_on_the_newest_recent_session() {
+        assert_eq!(next_recent(Some(0), false, 1, 5), 0);
+        assert_eq!(next_recent(Some(0), false, -1, 5), 4);
+        assert_eq!(next_recent(None, false, 1, 5), 0);
+        assert_eq!(next_recent(Some(0), true, 1, 5), 1);
+        assert_eq!(next_recent(Some(4), true, 1, 5), 0);
+        assert_eq!(next_recent(Some(0), true, -1, 5), 4);
+        assert_eq!(next_recent(None, true, -1, 5), 4);
     }
 
     #[test]

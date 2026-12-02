@@ -378,6 +378,10 @@ Every change you can see or feel in Kennel, newest first. The format follows
   stays readable while one is open. In a window too narrow for that they keep to its middle.
 - The library's group headings (a project, a day) are in the settings' section type, a step
   quieter than the sessions under them, so they read as headings.
+- The welcome's recent sessions show their folders in the interface's type, as the picker
+  does, and a folder takes the room its title leaves instead of being cut in the middle while
+  there is space. No row is highlighted until the arrow keys move into the list; `Enter`
+  still reopens the newest.
 
 ### Fixed
 
