@@ -81,7 +81,7 @@ pub struct Welcome {
 
 // The buttons of a card in the pane are the state bar's: the same size, in
 // the same place at its foot, so the way back never moves between a tab
-// that is asleep and one that exited. Their keys are on them.
+// that is asleep and one that exited. Their keys are in their tooltips.
 fn card_button(
     id: impl Into<ElementId>,
     label: &str,
@@ -330,7 +330,7 @@ impl Workspace {
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
         };
         let stay = resume.filter(|_| back).map(|label| {
-            button_sized("card-resume", &label, Kind::Secondary, Size::Lg, &t).on_click(
+            button_sized("card-resume", &label, Kind::Secondary, Size::Md, &t).on_click(
                 cx.listener(move |this, _, window, cx| this.resume_on_own(id, window, cx)),
             )
         });
