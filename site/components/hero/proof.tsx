@@ -45,7 +45,7 @@ export function Proof() {
       <p className="t-small relative flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-smoke sm:px-6">
         <Dashes className="absolute inset-x-0 top-0" />
         <span>
-          Measured with scripts/bench.sh on one Linux laptop on 2026-10-17; the download size is 0.1.0's.
+          Measured with scripts/bench.sh on one Linux laptop on 2026-10-17; the download size is 0.1.0&apos;s.
         </span>
         {stars ? (
           <a
