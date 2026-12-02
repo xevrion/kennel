@@ -269,7 +269,7 @@ export function SidebarFooter({ lit, onJump }: { lit: boolean; onJump?: () => vo
         <Icon of={Search} className="text-app-muted" />
         <span className="min-w-0 flex-1 truncate text-[13px] text-app-muted">Jump to a tab</span>
       </button>
-      <ChromeIcon of={History} label="Your sessions" />
+      <ChromeIcon of={History} label="Your Sessions" />
       <ChromeIcon of={Settings} label="Settings" />
     </div>
   );
