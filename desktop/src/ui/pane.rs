@@ -646,7 +646,7 @@ impl Workspace {
     ) -> Div {
         let id = tab.id;
         let mut close = split.then(|| {
-            icon_button_bar("pane-close", "icons/close.svg", "Close pane", t)
+            icon_button_bar("pane-close", "icons/close.svg", "Close Pane", t)
                 .tooltip(action_tooltip(
                     "Close pane, the tab keeps running",
                     "close-pane",
@@ -1076,7 +1076,7 @@ fn tab_heading(
     let copy = shown.map(|shown| {
         let word = px(measure(&shown, Type::Small)) >= px(COPIED_W);
         let hover = t.hover;
-        ringed(div().id("pane-path"), Role::Button, "Copy path", t)
+        ringed(div().id("pane-path"), Role::Button, "Copy Path", t)
             .relative()
             .min_w_0()
             .overflow_hidden()
@@ -1192,7 +1192,7 @@ fn path_tip(path: &str, shortened: bool, memory: Option<&str>) -> String {
     let copy = if shortened {
         format!("Copy {path}")
     } else {
-        "Copy path".to_string()
+        "Copy Path".to_string()
     };
     match memory {
         Some(m) => format!("{copy} · {m} in memory"),
@@ -1229,7 +1229,7 @@ pub(super) fn window_buttons(buttons: &[WindowButton], maximized: bool, t: &Toke
                 WindowButton::Close => caption_button(
                     "window-close",
                     IconName::WindowClose.path(),
-                    "Close the window",
+                    "Close the Window",
                     t,
                 )
                 .window_control_area(WindowControlArea::Close)
@@ -1289,7 +1289,7 @@ fn waits(button: Stateful<Div>, focused: bool) -> Stateful<Div> {
 
 // The tab's folder as the header has room for it: the whole path, else
 // its last part alone, else nothing. A path cut mid-word, or down to a lone
-// "…", says nothing you can read; the tooltip and Copy path keep it whole.
+// "…", says nothing you can read; the tooltip and Copy Path keep it whole.
 fn fit_path(
     path: &str,
     last: Option<&str>,
@@ -1308,8 +1308,8 @@ fn fit_path(
 // the sidebar that counts them is hidden.
 fn show_sidebar_label(waiting: usize) -> String {
     match waiting {
-        0 => "Show sidebar".into(),
-        n => format!("Show sidebar, {n} waiting on you"),
+        0 => "Show Sidebar".into(),
+        n => format!("Show Sidebar, {n} waiting on you"),
     }
 }
 
@@ -1428,8 +1428,8 @@ mod tests {
     // button that brings it back says how many in its name.
     #[test]
     fn the_show_sidebar_button_names_what_waits() {
-        assert_eq!(show_sidebar_label(0), "Show sidebar");
-        assert_eq!(show_sidebar_label(2), "Show sidebar, 2 waiting on you");
+        assert_eq!(show_sidebar_label(0), "Show Sidebar");
+        assert_eq!(show_sidebar_label(2), "Show Sidebar, 2 waiting on you");
     }
 
     // A window with two shell tabs that are asleep, as after a restart,
@@ -1569,12 +1569,12 @@ mod tests {
     fn the_memory_is_in_the_path_tooltip_only() {
         assert_eq!(
             path_tip("~/Coding/kennel", false, Some("3.9 GB")),
-            "Copy path · 3.9 GB in memory"
+            "Copy Path · 3.9 GB in memory"
         );
         assert_eq!(
             path_tip("~/Coding/a/very/long/kennel", true, Some("420 MB")),
             "Copy ~/Coding/a/very/long/kennel · 420 MB in memory"
         );
-        assert_eq!(path_tip("~/web", false, None), "Copy path");
+        assert_eq!(path_tip("~/web", false, None), "Copy Path");
     }
 }

@@ -3197,7 +3197,7 @@ fn days_choice(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
         USAGE_DAYS.map(|d| {
             segment(
                 ("usage-days", d as usize),
-                format!("{d} days"),
+                format!("{d} Days"),
                 None,
                 d == days,
                 t,

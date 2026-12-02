@@ -765,7 +765,7 @@ fn editing_deleting_and_moving_a_folder_ask_when_a_tab_minds() {
         })
     };
     assert_eq!(shifts.iter().map(|s| s.tab).collect::<Vec<_>>(), [t]);
-    // "Move to new folder": the new folder sets nothing, so the tab would
+    // "Move to a New Folder…": the new folder sets nothing, so the tab would
     // leave its account. With the shell alongside, only the claude tab
     // counts, and no folder is made by asking.
     let folders = w.k.folders.len();

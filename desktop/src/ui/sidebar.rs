@@ -1281,9 +1281,9 @@ impl Workspace {
             // A right click offers a folder too, which the header no longer
             // has a button of its own for.
             .child(
-                icon_button_tinted("sidebar-new", IconName::Plus.path(), "New tab", buttons, t)
+                icon_button_tinted("sidebar-new", IconName::Plus.path(), "New Tab", buttons, t)
                     .tooltip(action_tooltip_noted(
-                        "New tab",
+                        "New Tab",
                         "new-tab",
                         "Right-click for a new folder",
                     ))
@@ -1309,11 +1309,11 @@ impl Workspace {
                 icon_button_tinted(
                     "sidebar-hide",
                     IconName::PanelLeftClose.path(),
-                    "Hide sidebar",
+                    "Hide Sidebar",
                     buttons,
                     t,
                 )
-                .tooltip(action_tooltip("Hide sidebar", "toggle-sidebar"))
+                .tooltip(action_tooltip("Hide Sidebar", "toggle-sidebar"))
                 .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
             )
@@ -1791,8 +1791,8 @@ impl Workspace {
             );
         // The mouse's way to every session: the library, where a click
         // shows what one did before it opens.
-        let sessions = icon_button_bar("footer-sessions", assets::HISTORY, "Your sessions", t)
-            .tooltip(action_tooltip("Your sessions", "library"))
+        let sessions = icon_button_bar("footer-sessions", assets::HISTORY, "Your Sessions", t)
+            .tooltip(action_tooltip("Your Sessions", "library"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {

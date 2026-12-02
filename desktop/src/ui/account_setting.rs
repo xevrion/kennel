@@ -629,7 +629,7 @@ impl Workspace {
             .map(|space| {
                 let picked = row.clone();
                 let what = format!(
-                    "Run new tabs in {} on {}",
+                    "Run New Tabs in {} on {}",
                     fit(&space, 20),
                     fit(&row.name, 20)
                 );

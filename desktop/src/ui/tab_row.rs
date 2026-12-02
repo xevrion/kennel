@@ -958,9 +958,9 @@ impl Workspace {
         } else {
             None
         };
-        let close = icon_button(("row-close", id), IconName::Close.path(), "Close tab", t)
+        let close = icon_button(("row-close", id), IconName::Close.path(), "Close Tab", t)
             .tab_stop(false)
-            .tooltip(action_tooltip("Close tab", "close-tab"))
+            .tooltip(action_tooltip("Close Tab", "close-tab"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         // On the first line only, so the end of the second line, with the
@@ -1125,7 +1125,7 @@ impl Workspace {
         let add = icon_button(
             ("folder-add", index),
             IconName::Plus.path(),
-            "New tab here",
+            "New Tab Here",
             &t,
         )
         .tab_stop(false)

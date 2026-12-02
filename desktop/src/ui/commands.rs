@@ -190,7 +190,7 @@ impl Workspace {
     }
 
     // A new folder, named by typing right away. With tabs, they go in:
-    // "Move to new folder". The folder is made at the end of the folders
+    // "Move to a New Folder…". The folder is made at the end of the folders
     // and sets nothing, so a claude or codex tab whose folder gives it its
     // account asks first, and the folder is made only on the answer.
     pub(super) fn make_folder(

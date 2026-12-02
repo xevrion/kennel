@@ -2128,7 +2128,7 @@ impl Workspace {
                 // lanes come and go.
                 let remove = match form.lanes.len() > race::LEAST {
                     true => {
-                        let what = format!("Remove lane {}", i + 1);
+                        let what = format!("Remove Lane {}", i + 1);
                         icon_button(("race-lane-remove", i), "icons/close.svg", &what, t)
                             .tooltip(tooltip(what, None))
                             .tooltip_show_delay(tooltip_delay())

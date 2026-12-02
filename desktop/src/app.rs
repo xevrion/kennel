@@ -619,7 +619,7 @@ pub enum AccountChange {
         id: String,
         at: FolderAt,
     },
-    // The tabs into a new folder ("Move to new folder"), which sets no
+    // The tabs into a new folder ("Move to a New Folder…"), which sets no
     // variable and is made only once you say: every tab that moves.
     NewFolder(Vec<u64>),
 }
@@ -1937,10 +1937,10 @@ impl Kennel {
         found.map(|folder| folder.id.as_str())
     }
 
-    // "Move to new folder": the tabs in a folder of their own, made at the
+    // "Move to a New Folder…": the tabs in a folder of their own, made at the
     // end of the folders as new_folder makes it. Its id.
     pub fn move_to_new_folder(&mut self, tabs: &[u64]) -> String {
-        let folder = self.new_folder("New folder");
+        let folder = self.new_folder("New Folder");
         self.place_all(tabs, Some(folder.clone()), None);
         folder
     }
