@@ -5,7 +5,9 @@ import { REPO, SECTIONS } from "@/lib/sections";
 
 // 08 Numbers: four measured facts in a row of dashed cells (2 x 2 on
 // phones). The digits roll in once, like an odometer. Every number is from
-// the README's "Numbers" table, measured by scripts/bench.sh.
+// the README's "Numbers" table, measured on Linux by scripts/bench.sh.
+// They stay Linux only: a Mac's memory is its physical footprint, not PSS,
+// so it never sits beside the 160.
 // The two "~1" sit first and last, so they never touch: not in the row of
 // four, and corner to corner in the 2 x 2.
 const NUMBERS = [
@@ -37,7 +39,7 @@ export function Numbers() {
         <div className="relative px-6 py-4 sm:px-10">
           <Dashes className="absolute inset-x-0 top-0" />
           <p className="t-small text-smoke">
-            Measured on one Linux laptop with five shell tabs, on 2026-10-17, and not measured again since. Settings › About shows your own: Kennel&apos;s memory, CPU and start time, and each tab&apos;s memory
+            Measured with scripts/bench.sh on one Linux laptop (Fedora 43, i7-14700HX) with five shell tabs, on 2026-10-17, and not measured again since; memory is PSS. A Mac, measured another way, has its own figures in the guide. Settings › About shows your own: Kennel&apos;s memory, CPU and start time, and each tab&apos;s memory
             (that card is not yet tried on a screen).{" "}
             <a
               className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"

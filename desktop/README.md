@@ -6,7 +6,7 @@ The full guide to Kennel: a sidebar of named tabs, each one running the real `cl
 
 `packaging/install.sh` builds the app and installs it for your user, with an icon and an app menu entry: `~/.local/bin/kennel-desktop`, `~/.local/share/applications/kennel.desktop`, the icon in `~/.local/share/icons/hicolor` and the AppStream metadata in `~/.local/share/metainfo`. No sudo. `packaging/uninstall.sh` takes it out again and leaves your tabs alone.
 
-To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-desktop-<version>-linux-x86_64.tar.xz` (about 20 MB): they unpack it with `tar xf` and run `./install.sh`. The script prints the oldest glibc the build runs on (2.39 when built on Fedora 43, so Ubuntu 24.04 and newer). The release workflow builds on Ubuntu 22.04, so the release builds need glibc 2.35.
+To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-desktop-<version>-linux-x86_64.tar.xz` (23.2 MB for 0.1.0): they unpack it with `tar xf` and run `./install.sh`. The script prints the oldest glibc the build runs on (2.39 when built on Fedora 43, so Ubuntu 24.04 and newer). The release workflow builds on Ubuntu 22.04, so the release builds need glibc 2.35.
 
 `packaging/release.sh` makes the Linux files of a release from one build: that tarball, a `.deb`, an `.rpm` (spec in `packaging/rpm/`) and `SHA256SUMS`, and points the `kennel-bin` PKGBUILD in `packaging/aur/` at the new tarball (nothing is on the AUR yet). The macOS and Windows zips come from `packaging/macos/build.sh --release` and the release workflow. The packages install the same files system-wide: `/usr/bin/kennel-desktop`, `kennel.desktop`, the icons, `io.github.xevrion.kennel.metainfo.xml` and the licenses. “Releasing” in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing) has the steps.
 
@@ -853,7 +853,7 @@ With many tabs asleep the sidebar gets long. `Alt+Shift+H` (or “Hide sleeping 
 
 ## Numbers
 
-Measured on 2026-10-17, on the build of that day, and not measured again since: one laptop (Fedora 43, i7-14700HX, RTX 4060 Laptop on NVIDIA 580), release build from `packaging/package.sh`'s profile, 5 shell tabs running, with `scripts/bench.sh`. The window was on a headless compositor, not a real screen: weston with Xwayland for X11, KWin's virtual output for Wayland. Kennel still drew on the NVIDIA GPU there (`nvidia-smi` lists it), but how its frames reached that compositor was not checked, so a real screen may differ. Other builds were running on the machine at the same time.
+**On Linux**, measured on 2026-10-17, on the build of that day, and not measured again since: one laptop (Fedora 43, i7-14700HX, RTX 4060 Laptop on NVIDIA 580), release build from `packaging/package.sh`'s profile, 5 shell tabs running, with `scripts/bench.sh`. The window was on a headless compositor, not a real screen: weston with Xwayland for X11, KWin's virtual output for Wayland. Kennel still drew on the NVIDIA GPU there (`nvidia-smi` lists it), but how its frames reached that compositor was not checked, so a real screen may differ. Other builds were running on the machine at the same time.
 
 Five sessions on each, each timing several starts and then measuring 60 idle seconds:
 
@@ -867,7 +867,22 @@ Five sessions on each, each timing several starts and then measuring 60 idle sec
 - **Memory**: the 5 shells add 4 MB; the rest is Kennel. Of 128 MB with one tab, about 60 MB is GPU driver libraries and buffers, 18 MB the binary itself, and 40 MB heap and other anonymous memory (terminal grids, scrollback, fonts, some of it the driver's). PSS counts a shared library once across every process using it, and drops when the system is short of memory and pages get reclaimed: the first two sessions, on a machine short of memory, read 127 and 106 MB on X11 and 43 and 152 MB on Wayland. The 43 MB session also used 3.3 % CPU, which looks like GPUI fell back to drawing in software; that is a guess, nothing recorded it. Compare apps on the same machine at the same time.
 - **Idle CPU**: on X11, GPUI (the UI library) wakes about 60 times a second even with nothing to draw; on Wayland it waits for the compositor. Kennel itself wakes every 5 seconds to read each tab's memory from `/proc`, and only while the window is on screen.
 - **First window** counts from starting the process until the window maps. On Wayland it is timed from a `WAYLAND_DEBUG` log, which slows startup a little.
-- **Download**: the binary is 55 MB (already stripped; GPUI and the emoji font are most of it), and the release tarball is a 20 MB `.tar.xz`. Both were measured before release builds were compiled as one codegen unit, which on macOS arm64 took the binary from 26.2 MB to 22.2 MB (9.6 MB zipped on its own; measured with the `mac-test` build, and a Mac binary carries no emoji font).
+- **Download**: in the 0.1.0 release (2026-11-28, built as one codegen unit), the Linux binary is 60.8 MB (already stripped; GPUI and the emoji font are most of it) and the `.tar.xz` is 23.2 MB. The Windows zip is 15.1 MB, with a 39.2 MB `kennel-desktop.exe`. Read from the release's own files on 2026-12-01.
+
+**On a Mac**, measured on 2026-12-01 at commit `39e8aefa`: one MacBook Pro (Apple M6, 12 cores, 32 GB, macOS 27.0, its built-in 120 Hz screen), release build (`--profile desktop`), tabs running `/bin/zsh`. `scripts/bench.sh` is Linux only, so its method was followed by hand, with a small measuring patch (not in the repo) that prints when the first frame was presented and when a woken tab's first output reached Kennel's UI thread (drawing it takes one more frame). Memory here is the physical footprint (what Activity Monitor shows, read with `footprint`), not PSS, so it doesn't compare with the Linux table above. The machine was busy: other builds ran at the same time, at a load average of 8 to 120, and the window was mostly behind another app.
+
+| | macOS |
+|---|---|
+| First frame on screen, 5 tabs (median) | 0.28 seconds at load 8 to 12, 0.50 seconds at load 70 to 87 |
+| Memory (physical footprint), most tabs asleep | 72, 74 and 76 MB with 5, 20 and 50 tabs |
+| Memory (physical footprint), all tabs running | 81 MB with 5 tabs (92 MB with their shells), 79 MB with 20 (122 MB) |
+| Idle CPU, share of one core (median) | 0.34% with 5 tabs, 0.48% with 20 |
+| Waking a tab, Kennel's part (median) | 19 ms with undo off |
+
+`footprint` rounds to whole MB, and its readings moved about 20 MB between runs of the same setup (52 to 72 MB with 5 tabs mostly asleep, 69 to 94 MB with all 5 running), so the small steps between rows aren't real differences.
+
+- **Waking a tab** costs Kennel about 20 milliseconds; the rest is your agent starting up. That is from the call `Enter` or Wake makes to the tab's first output: 19 milliseconds (12 to 31 over 22 wakes) with undo off, with a stand-in that prints at once in place of the agent. Real Claude and Codex take longer than that to draw their first screen, and their wakes haven't been timed. With undo on, a folder copied before adds 4 to 25 milliseconds (23 to 44 in all, by folder size); the first copy of a folder comes before the agent: about 0.1 seconds for 52 files, and 0.9 seconds (up to 2.8 seconds on a busy disk) for 688 files, 56 MB without .git.
+- **Download**: the arm64 binary is 26.9 MB stripped and 11.7 MB zipped on its own (`ditto -c -k`); a Mac binary carries no emoji font. The 0.1.0 release's zip, with one binary for both Apple silicon and Intel, is 24.3 MB.
 
 To measure on your machine, and against another app:
 
