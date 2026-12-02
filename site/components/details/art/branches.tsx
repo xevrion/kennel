@@ -137,7 +137,7 @@ export function BranchesArt() {
         <g transform={onTop(W.x0 + 0.5, W.y0 + 0.45, RISE + W.h + 0.22)} stroke="none">
           {/* The working spinner, the tab's name, and its worktree. */}
           <g transform="translate(11 11)">
-            <path d="M 0 -3.6 A 3.6 3.6 0 1 1 -3.6 0" stroke="var(--k-accent)" strokeWidth={1.5} strokeLinecap="round" fill="none">
+            <path d="M 0 -3.6 A 3.6 3.6 0 1 1 -3.6 0" stroke="var(--k-fg)" strokeWidth={1.5} strokeLinecap="round" fill="none">
               <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1s" repeatCount="indefinite" />
             </path>
           </g>

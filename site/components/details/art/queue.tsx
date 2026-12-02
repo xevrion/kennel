@@ -14,8 +14,8 @@ import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
 // kennel's palettes (desktop/src/ui/palettes.rs), as variables the drawings
 // share: kennel light by default, kennel in the dark.
 export const APP = [
-  "[--k-bg:#eff1f5] [--k-side:#e6e9ef] [--k-deep:#d7dbe4] [--k-fg:#2b2d42] [--k-muted:#4c4f69] [--k-accent:#a85400] [--k-ok:#2f8a1e] [--k-warn:#a85400] [--k-edge:rgb(0_0_0/0.2)] [--k-row:rgb(0_0_0/0.05)]",
-  "dark:[--k-bg:#141415] dark:[--k-side:#0e0e0f] dark:[--k-deep:#08080a] dark:[--k-fg:#edece7] dark:[--k-muted:#a4a39d] dark:[--k-accent:#ffa21a] dark:[--k-ok:#7ed9a0] dark:[--k-warn:#ffa21a] dark:[--k-edge:rgb(255_255_255/0.2)] dark:[--k-row:rgb(255_255_255/0.06)]",
+  "[--k-bg:#eff1f5] [--k-side:#e6e9ef] [--k-deep:#d7dbe4] [--k-fg:#2b2d42] [--k-muted:#4c4f69] [--k-accent:#a85400] [--k-ok:#2f8a1e] [--k-warn:#a85400] [--k-done:#1e66f5] [--k-edge:rgb(0_0_0/0.2)] [--k-row:rgb(0_0_0/0.05)]",
+  "dark:[--k-bg:#141415] dark:[--k-side:#0e0e0f] dark:[--k-deep:#08080a] dark:[--k-fg:#edece7] dark:[--k-muted:#a4a39d] dark:[--k-accent:#ffa21a] dark:[--k-ok:#7ed9a0] dark:[--k-warn:#ffa21a] dark:[--k-done:#8ab4ff] dark:[--k-edge:rgb(255_255_255/0.2)] dark:[--k-row:rgb(255_255_255/0.06)]",
 ].join(" ");
 
 export const S = 15;
@@ -42,13 +42,14 @@ export function Slab({
 }
 
 // A spinner lying flat on a top, at (x, y, z), turning only while its
-// drawing's animations run.
+// drawing's animations run. In the working color, the theme's ink, as the
+// app's: amber is only for a tab waiting on you.
 export function Spinner({ x, y, z, r = 4 }: { x: number; y: number; z: number; r?: number }) {
   return (
     <g transform={onTop(x, y, z)}>
       <path
         d={`M 0 ${-r} A ${r} ${r} 0 1 1 ${-r} 0`}
-        stroke="var(--k-accent)"
+        stroke="var(--k-fg)"
         strokeWidth={1.5}
         strokeLinecap="round"
         fill="none"
@@ -132,7 +133,6 @@ export function QueueArt() {
   // The tab: working, then done the moment the turn ends, then working on
   // the message that went in.
   const done = beat === 1 || beat === 2;
-  const sent = beat === 3;
 
   return (
     <svg
@@ -158,7 +158,7 @@ export function QueueArt() {
       {/* The tab, working. */}
       <polygon points={poly([0.4, 1.5, TOP], [W - 0.4, 1.5, TOP], [W - 0.4, 3.75, TOP], [0.4, 3.75, TOP])} fill="var(--k-row)" />
       {done ? (
-        <circle r={2.6} transform={onTop(1.3, 2.15, TOP)} fill="var(--k-ok)" style={{ transition: "opacity 200ms" }} />
+        <circle r={2.6} transform={onTop(1.3, 2.15, TOP)} fill="var(--k-done)" style={{ transition: "opacity 200ms" }} />
       ) : (
         <Spinner x={1.3} y={2.15} z={TOP} r={3.4} />
       )}
@@ -167,7 +167,7 @@ export function QueueArt() {
           fix login 500
         </text>
         <text x={0} y={24} fontSize={7} fill="var(--k-muted)">
-          {sent ? "working · then add a test…" : done ? "done · main ~/Coding/api" : "main ~/Coding/api"}
+          api
         </text>
       </g>
 

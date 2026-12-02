@@ -85,9 +85,10 @@ export function ContinueArt() {
             Claude
           </tspan>
         </text>
-        {/* The tab's "Continue at" mark: armed (in the accent) until its task
-            goes on in the codex tab, then only offered. */}
-        <text x={0} y={24} fontSize={7} fill={handed ? "var(--k-muted)" : "var(--k-accent)"}>
+        {/* The tab's "Continue at" mark: armed until its task goes on in the
+            codex tab, then only offered. Armed is the accent's color, the
+            text's in Kennel's themes, where the accent is the waiting amber. */}
+        <text x={0} y={24} fontSize={7} fill={handed ? "var(--k-muted)" : "var(--k-fg)"}>
           {handed ? "Continue at 2pm" : "Continues at 2pm"}
         </text>
       </g>
