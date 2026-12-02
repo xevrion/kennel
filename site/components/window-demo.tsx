@@ -544,14 +544,6 @@ export function WindowDemo() {
   const waiting = statuses.filter((s) => s === "waiting").length;
   const working = statuses.filter((s) => s === "working").length;
   const narrow = fit.mode === "narrow";
-  // The logo before a name: on the rows that run something other than most
-  // tabs do, and once more than a third of the rows show one, an empty
-  // column of its width on the rest, so every name starts on one edge.
-  const runs = new Map<string, number>();
-  for (const d of defs) runs.set(d.agent, (runs.get(d.agent) ?? 0) + 1);
-  const usual = [...runs.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
-  const marked = defs.filter((d) => d.agent !== usual).length;
-  const leadOf = (d: TabDef) => (runs.size < 2 ? null : d.agent !== usual ? "logo" : marked * 3 > defs.length ? "room" : null);
   // The inbox shows in the header while something in it is new.
   const inbox = defs.some((d) => state.tabs[d.id]?.unseen || state.tabs[d.id]?.status === "waiting");
   const groups: { folder: string; tabs: TabDef[] }[] = [
@@ -581,7 +573,6 @@ export function WindowDemo() {
               indent={!!g.folder}
               n={n++}
               added={def.id === state.extra?.id}
-              lead={leadOf(def)}
               timer={timer}
               tall={narrow}
               onHover={() => {

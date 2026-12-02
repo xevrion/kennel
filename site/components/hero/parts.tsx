@@ -147,10 +147,6 @@ type RowProps = {
   indent: boolean;
   n: number;
   added: boolean;
-  /** The logo before the name: shown on a row that runs something other
-      than most tabs do, an empty column of its width on the others once
-      more than a third of the rows show one, and nothing otherwise. */
-  lead: "logo" | "room" | null;
   /** How long it has worked or waited ("4m", "Waiting 3m"), at the row's end. */
   timer?: string;
   /** On a phone: rows a finger can hit. */
@@ -165,11 +161,11 @@ type RowProps = {
 // something (working, waiting on you); running and asleep leave it empty
 // and a sleeping tab's name goes quiet instead. A finished turn you haven't
 // seen puts the blue done dot there. The logo of what the tab runs comes
-// before the name (see `lead`), and the end of the line has the timer
+// before the name on every row, and the end of the line has the timer
 // (an amber pill while it waits on you). A waiting row has no wash: its
 // ring and pill say it.
 export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
-  { def, st, selected, indent, n, added, lead, timer, tall, onHover, onLeave, onFocus, onClick },
+  { def, st, selected, indent, n, added, timer, tall, onHover, onLeave, onFocus, onClick },
   ref,
 ) {
   const asleep = st.status === "asleep";
@@ -194,8 +190,7 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
         <span className="flex w-3 flex-none items-center justify-center">
           {shows ? <Mark status={st.status} /> : st.unseen ? <span className="size-[7px] rounded-full bg-app-unseen" /> : null}
         </span>
-        {lead === "logo" && <AgentGlyph agent={def.agent} className="text-app-secondary" />}
-        {lead === "room" && <span aria-hidden className="w-4 flex-none" />}
+        <AgentGlyph agent={def.agent} className="text-app-secondary" />
         <span className={`${css.rowName} min-w-0 flex-1 truncate text-[14px] leading-5`} data-asleep={asleep}>
           {def.name}
         </span>

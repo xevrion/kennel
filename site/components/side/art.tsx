@@ -137,15 +137,13 @@ function Lines({ lines, dim = false }: { lines: Out[]; dim?: boolean }) {
   );
 }
 
-// A sidebar row as the app draws it, one line or two: the logo before the
-// name on a row that runs something other than most (`agent`), or its
-// empty column (`room`); a waiting row keeps its ring and an amber
+// A sidebar row as the app draws it, one line or two: the logo of what it
+// runs before the name, on every row; a waiting row keeps its ring and an amber
 // "Waiting" pill, with no wash; the second line is in the interface's type.
 function TabRow({
   name,
   status,
   agent,
-  room = false,
   active = false,
   second,
   end,
@@ -154,8 +152,7 @@ function TabRow({
 }: {
   name: string;
   status?: Status;
-  agent?: Agent;
-  room?: boolean;
+  agent: Agent;
   active?: boolean;
   second?: React.ReactNode;
   end?: React.ReactNode;
@@ -170,8 +167,7 @@ function TabRow({
         <span className="flex w-3 flex-none justify-center">
           {shows ? <StatusMark status={status} label={false} halo={waiting} /> : unseen ? <span className="size-[7px] rounded-full bg-app-unseen" /> : null}
         </span>
-        {agent && <AgentGlyph agent={agent} className="text-app-secondary" />}
-        {!agent && room && <span aria-hidden className="w-4 flex-none" />}
+        <AgentGlyph agent={agent} className="text-app-secondary" />
         <span className={`min-w-0 flex-1 truncate text-[14px] leading-5 ${asleep ? "text-app-asleep" : "text-app-fg"}`}>{name}</span>
         {waiting && (
           <span className="flex h-5 flex-none items-center rounded-[4px] bg-app-warn/[0.14] px-1 text-[12px] text-app-warn">Waiting</span>
@@ -180,7 +176,7 @@ function TabRow({
         {unseen && shows && <UnseenPip />}
       </div>
       {second && (
-        <div className={`mt-0.5 flex items-center gap-1 text-[12px] leading-4 text-app-secondary ${agent || room ? "pl-11" : "pl-5"}`}>{second}</div>
+        <div className={`mt-0.5 flex items-center gap-1 text-[12px] leading-4 text-app-secondary pl-11`}>{second}</div>
       )}
     </div>
   );
@@ -263,10 +259,10 @@ export function WorkspacesArt() {
     <AppWindow>
       <div className="relative flex" style={{ height: H }}>
         <div className="flex w-[180px] flex-none flex-col px-2 pt-11">
-          <TabRow name="fix login 500" status="working" />
-          <TabRow name="rate limiter" />
-          <TabRow name="hero copy" active />
-          <TabRow name="release notes" asleep />
+          <TabRow name="fix login 500" status="working" agent="claude" />
+          <TabRow name="rate limiter" agent="codex" />
+          <TabRow name="hero copy" agent="claude" active />
+          <TabRow name="release notes" agent="codex" asleep />
         </div>
         <Island className="my-1.5 mr-1.5 flex-1">
           <Trail folder="site" name="hero copy" agent="claude" />
@@ -572,8 +568,8 @@ export function AccountsArt() {
     <AppWindow>
       <div className="relative flex" style={{ height: H }}>
         <div className="w-[200px] flex-none px-2 pt-11">
-          <TabRow name="fix login 500" status="working" active />
-          <TabRow name="hero copy" />
+          <TabRow name="fix login 500" status="working" agent="claude" active />
+          <TabRow name="hero copy" agent="claude" />
         </div>
         <Island className="my-1.5 mr-1.5 flex-1">
           <Trail folder="api" name="fix login 500" status="working" agent="claude" />
