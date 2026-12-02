@@ -21,7 +21,7 @@ use super::fx::SlideKey;
 use super::key_changer::{self, FooterClick, KeyChanger, KeyLine};
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
-use super::pane::window_buttons;
+use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
     DISABLED, H_BUTTON_MD, H_CTRL_MD, H_CTRL_SM, H_LIST_ROW, H_PANE_HEADER, H_SEGMENTED,
@@ -87,8 +87,10 @@ const REPEAT_AFTER: Duration = Duration::from_millis(400);
 const REPEAT_EVERY: Duration = Duration::from_millis(80);
 // The ids of what the keys' heading offers on a key's line, at most two.
 const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
-// How wide "new tabs run" grows before it wraps.
-const PROGRAMS: f32 = 330.;
+// The most choices "new tabs run" shows as segments: Claude, Codex and a
+// shell. Past that, with an agent of your own, a row of segments would
+// wrap, so it becomes a pop-up button.
+const SEGMENTS_MAX: usize = 3;
 // The switches, by the names flip knows them by.
 pub(super) const SWITCHES: [&str; 23] = [
     "cursor-blink",
@@ -245,11 +247,13 @@ enum Setting {
     Themes,
 }
 
-// Which pop-up list is open: the terminal's fonts, or the agents to add.
+// Which pop-up list is open: the terminal's fonts, the agents to add, or
+// what new tabs run once there are more than SEGMENTS_MAX to pick from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PopupList {
     Font,
     Agents,
+    Programs,
 }
 
 // What a stepper on the page steps.
@@ -775,6 +779,10 @@ pub struct SettingsPage {
     pub(super) keys_stop: FocusHandle,
     // A theme is showing that isn't saved: enter keeps it, esc puts the
     // saved one back, and so does closing the page.
+    // The themes picked when the page opened, which lead their galleries
+    // until it closes, so yours is the first card you see, and picking
+    // another moves no card under the pointer.
+    leads: [&'static str; 2],
     previewing: bool,
     pub(super) scroll: ScrollHandle,
     // The section a nav click went to and where that left the pane: the
@@ -820,7 +828,7 @@ impl SettingsPage {
                     // only while the filter still shows it.
                     let query = page.query(cx);
                     let shown = |id| {
-                        galleries(false, &query)
+                        galleries(false, &query, &[])
                             .iter()
                             .any(|(_, cards)| cards.iter().any(|p| p.id == id))
                     };
@@ -859,6 +867,7 @@ impl SettingsPage {
             cards_stop,
             keys_stop,
             previewing: false,
+            leads: [THEME_DARK, THEME_LIGHT],
             scroll: ScrollHandle::new(),
             jumped: None,
             opening_at: None,
@@ -921,13 +930,11 @@ impl SettingsPage {
     fn jump_target(&self, section: Section) -> Option<f32> {
         let &(_, at) = self.starts.iter().find(|(s, _)| *s == section)?;
         let heading = self.scroll.bounds_for_item(at)?;
-        let gap = if at == 0 { 0. } else { SECTION_GAP - PANE_TOP };
-        let max = design(self.scroll.max_offset().y);
-        Some(
-            (design(self.scroll.bounds().top() - heading.top()) - gap)
-                .max(-max)
-                .min(0.),
-        )
+        Some(landing(
+            at == 0,
+            design(heading.top() - self.scroll.bounds().top()),
+            design(self.scroll.max_offset().y),
+        ))
     }
 
     // A section jumped to stays where it landed while what is above it
@@ -1013,6 +1020,17 @@ impl SettingsPage {
             .last()
             .map_or(Section::Appearance, |(s, _)| *s)
     }
+}
+
+// The pane's offset that puts a section's title where the first one sits
+// with the page at its top, from where its heading is laid out below the
+// pane's top (`top`, unscrolled). Every title then lands at one height:
+// the first section's heading starts PANE_TOP down and has no gap above
+// it; the others carry SECTION_GAP inside them, which scrolls up out of
+// sight. Kept within the page's ends (`max`).
+fn landing(first: bool, top: f32, max: f32) -> f32 {
+    let gap = if first { 0. } else { SECTION_GAP };
+    (PANE_TOP - gap - top).max(-max).min(0.)
 }
 
 // Each block of the page says where it is, so the block holding the keys
@@ -1199,8 +1217,9 @@ fn card_part(held: Held, last: bool, t: &Tokens) -> AnyElement {
 }
 
 // The theme galleries as shown: the side in use first, each holding the
-// cards the filter leaves. Typing a theme's name finds its card.
-fn galleries(dark_now: bool, query: &str) -> Vec<(bool, Vec<&'static Palette>)> {
+// cards the filter leaves, led by the theme in `leads` for its side.
+// Typing a theme's name finds its card.
+fn galleries(dark_now: bool, query: &str, leads: &[&str]) -> Vec<(bool, Vec<&'static Palette>)> {
     [dark_now, !dark_now]
         .into_iter()
         .map(|dark| {
@@ -1213,7 +1232,7 @@ fn galleries(dark_now: bool, query: &str) -> Vec<(bool, Vec<&'static Palette>)> 
                 || ENTRIES
                     .iter()
                     .any(|e| e.setting == setting && e.matches(query));
-            let cards: Vec<&'static Palette> = PALETTES
+            let mut cards: Vec<&'static Palette> = PALETTES
                 .iter()
                 .filter(|p| p.dark == dark)
                 .filter(|p| {
@@ -1222,6 +1241,10 @@ fn galleries(dark_now: bool, query: &str) -> Vec<(bool, Vec<&'static Palette>)> 
                         || p.id.replace('-', " ").contains(query)
                 })
                 .collect();
+            if let Some(at) = cards.iter().position(|p| leads.contains(&p.id)) {
+                let lead = cards.remove(at);
+                cards.insert(0, lead);
+            }
             (dark, cards)
         })
         .filter(|(_, cards)| !cards.is_empty())
@@ -1284,7 +1307,8 @@ impl Workspace {
         // Every switch starts at rest: one flipped by its key while the page
         // was closed would otherwise slide across as it opens.
         self.fx.knobs.clear();
-        let page = SettingsPage::new(window, cx);
+        let mut page = SettingsPage::new(window, cx);
+        page.leads = [picked(&self.prefs, true).id, picked(&self.prefs, false).id];
         self.open_overlay(Overlay::Settings(Box::new(page)), window, cx);
         self.find_accounts(cx);
     }
@@ -1347,7 +1371,7 @@ impl Workspace {
         if page.previewing {
             // The cursor goes back to the theme in use, if the filter shows
             // it, and the arrow keys carry on from there.
-            let shown = galleries(in_use.dark, &page.query(cx))
+            let shown = galleries(in_use.dark, &page.query(cx), &page.leads)
                 .iter()
                 .any(|(_, cards)| cards.iter().any(|p| p.id == in_use.id));
             if shown {
@@ -1454,14 +1478,16 @@ impl Workspace {
             return;
         };
         let query = page.query(cx);
-        let chosen = galleries(dark_now, &query).first().map(|(dark, cards)| {
-            let pick = picked(&self.prefs, *dark).id;
-            if cards.iter().any(|p| p.id == pick) {
-                pick
-            } else {
-                cards[0].id
-            }
-        });
+        let chosen = galleries(dark_now, &query, &page.leads)
+            .first()
+            .map(|(dark, cards)| {
+                let pick = picked(&self.prefs, *dark).id;
+                if cards.iter().any(|p| p.id == pick) {
+                    pick
+                } else {
+                    cards[0].id
+                }
+            });
         if chosen.is_none() {
             return;
         }
@@ -1506,7 +1532,7 @@ impl Workspace {
             return;
         };
         let query = page.query(cx);
-        let shown: Vec<Vec<&'static str>> = galleries(in_use.dark, &query)
+        let shown: Vec<Vec<&'static str>> = galleries(in_use.dark, &query, &page.leads)
             .into_iter()
             .map(|(_, cards)| cards.iter().map(|p| p.id).collect())
             .collect();
@@ -1904,25 +1930,42 @@ impl Workspace {
                     this.close_overlay(window, cx);
                 }
             }));
-        // The page's header: the way out on the right, where a desktop's own
-        // settings keep it, and once the section's own title has scrolled
-        // up under it, the section's name, in line with the page's column.
-        let title = div()
+        // The page's header holds the page's column, as the pane under it
+        // does: once the section's own title has scrolled up under it, the
+        // section's name on the column's left edge, in line with the words
+        // on the cards, and the way out on its right edge, in line with the
+        // cards' controls, where a desktop's own settings keep it. Window
+        // buttons kennel draws on the right keep their place at the
+        // header's end, and the column keeps clear of them on both sides,
+        // so it stays centred over the pane's.
+        let clear = match end.is_empty() {
+            true => PAGE_X,
+            false => PAGE_X.max(window_buttons_width(end.len()) + 2. * S8),
+        };
+        let column = div()
             .absolute()
             .inset_0()
             .flex()
             .justify_center()
-            .px(px(PAGE_X))
+            .px(px(clear))
             .child(
                 div()
                     .flex()
                     .items_center()
+                    .gap(px(S12))
                     .w_full()
                     .max_w(px(COLUMN))
                     .px(px(INSET_X))
-                    .typ(Type::Title)
-                    .text_color(t.text_primary)
-                    .children(titled),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Title)
+                            .text_color(t.text_primary)
+                            .children(titled),
+                    )
+                    .child(done),
             );
         let header = div()
             .id("settings-header")
@@ -1939,14 +1982,9 @@ impl Workspace {
             } else {
                 transparent_black()
             })
-            .child(title)
-            .child(done)
+            .child(column)
             .when(!end.is_empty(), |el| {
-                el.child(div().flex_none().ml(px(S8)).child(window_buttons(
-                    &end,
-                    caption.maximized,
-                    &t,
-                )))
+                el.child(window_buttons(&end, caption.maximized, &t))
             });
         let header = match title_bar {
             true => super::chrome::moves_window(header, cx).into_any_element(),
@@ -2096,7 +2134,11 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Blocks {
         let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
-        let shown = galleries(dark_now, query);
+        let leads = match &self.overlay {
+            Some(Overlay::Settings(page)) => page.leads,
+            _ => [THEME_DARK, THEME_LIGHT],
+        };
+        let shown = galleries(dark_now, query, &leads);
         let (cards_stop, keys_stop) = match &self.overlay {
             Some(Overlay::Settings(page)) => (page.cards_stop.clone(), page.keys_stop.clone()),
             _ => {
@@ -2195,16 +2237,13 @@ impl Workspace {
                             blocks.row(el);
                         }
                     }
+                    // The heading above already says "Accounts", so its
+                    // line goes over the card, as the keys' does, and the
+                    // card is the accounts alone.
                     Setting::Accounts => {
-                        let words = Words {
-                            label: entry.label,
-                            description: entry.description().into(),
-                        };
-                        blocks.row(
-                            setting_row(words, div().into_any_element(), true, t)
-                                .id(entry.label)
-                                .into_any_element(),
-                        );
+                        let words =
+                            intro_row(entry.description(), false, div().into_any_element(), t);
+                        blocks.push(words.id(entry.label).into_any_element());
                         blocks.rows(self.account_setting_rows(window, t, cx));
                     }
                     Setting::Keys => {
@@ -2220,7 +2259,7 @@ impl Workspace {
                         if key_changer::lines(&actions).first() == Some(&KeyLine::ResetAll) {
                             key_rows.push((KeyLine::ResetAll, blocks.len()));
                         }
-                        let row = keys_row(words, error, control, t);
+                        let row = intro_row(words, error, control, t);
                         blocks.push(stop(row, "keys-stop", &keys_stop, "Keys").into_any_element());
                         for (line, el) in self.key_lines(&actions, gallery_focused, t, cx) {
                             key_rows.push((line, blocks.next_at()));
@@ -2444,9 +2483,11 @@ impl Workspace {
             }
             Setting::NewTabsRun => {
                 let default = self.default_program();
-                let chosen = Program::all(&self.kennel.agents)
-                    .iter()
-                    .position(|p| *p == default);
+                let programs = Program::all(&self.kennel.agents);
+                if programs.len() > SEGMENTS_MAX {
+                    return self.programs_popup(t, cx);
+                }
+                let chosen = programs.iter().position(|p| *p == default);
                 let slide = self.slide(SlideKey::Program, chosen, window, cx);
                 self.programs_control(&slide, t, cx)
             }
@@ -2862,7 +2903,6 @@ impl Workspace {
                             .child(item_detail(tilde(&root, home), true, t))
                     }));
                 item_row(("set-row", i), set.name.clone(), false, t)
-                    .pl(px(UNDER_LABEL))
                     .child(item_words(
                         set.name.clone(),
                         Some(detail.into_any_element()),
@@ -3190,10 +3230,12 @@ impl Workspace {
     // Up or down in the open list, and whether it was open to take them.
     pub(super) fn popup_step(&mut self, by: isize, cx: &mut Context<Workspace>) -> bool {
         let lines = match &self.overlay {
-            Some(Overlay::Settings(page)) if page.popup_list == PopupList::Agents => {
-                self.agent_choices().len()
-            }
-            _ => self.font_choices().0.len(),
+            Some(Overlay::Settings(page)) => match page.popup_list {
+                PopupList::Agents => self.agent_choices().len(),
+                PopupList::Programs => Program::all(&self.kennel.agents).len(),
+                PopupList::Font => self.font_choices().0.len(),
+            },
+            _ => 0,
         };
         let last = lines.saturating_sub(1);
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
@@ -3209,8 +3251,8 @@ impl Workspace {
         true
     }
 
-    // The lit line's font, in use and saved, or its agent added, and the
-    // list closed.
+    // The lit line's font, in use and saved, its agent added, or its program
+    // used for new tabs, and the list closed.
     pub(super) fn popup_pick(
         &mut self,
         at: usize,
@@ -3222,6 +3264,12 @@ impl Workspace {
             _ => PopupList::Font,
         };
         self.close_popup(cx);
+        if list == PopupList::Programs {
+            if let Some(program) = Program::all(&self.kennel.agents).get(at) {
+                self.pick_program(program, cx);
+            }
+            return;
+        }
         if list == PopupList::Agents {
             match self.agent_choices().get(at).cloned() {
                 Some(Some(preset)) => self.add_agent(preset, cx),
@@ -3331,31 +3379,128 @@ impl Workspace {
                 let chosen = program == default;
                 let color = if chosen { t.text_primary } else { t.text_muted };
                 let mark = marks::program(&program, agents, color, t).into_any_element();
-                // The short name, as its vendor writes it; a name you gave
-                // an agent stays as you wrote it.
-                let label = match &program {
-                    Program::Builtin(provider) => provider.name(),
-                    Program::Agent(name) => agents::brand(name).map_or(name.as_str(), |b| b.short),
-                }
-                .to_string();
-                segment(("program", i), label, Some(mark), chosen, t).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        match &program {
-                            Program::Builtin(provider) => {
-                                this.prefs.provider = *provider;
-                                this.prefs.agent = None;
-                            }
-                            Program::Agent(name) => this.prefs.agent = Some(name.clone()),
-                        }
-                        this.save_prefs();
-                        cx.notify();
-                    },
-                ))
+                let label = self.program_label(&program);
+                segment(("program", i), label, Some(mark), chosen, t)
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_program(&program, cx)))
             })
             .collect();
-        // Wraps onto more rows once your agents make it wider than the room.
-        segmented(programs, slide, t)
-            .max_w(px(PROGRAMS))
+        segmented(programs, slide, t).into_any_element()
+    }
+
+    // The short name of what a new tab runs, as its vendor writes it; a
+    // name you gave an agent stays as you wrote it.
+    fn program_label(&self, program: &Program) -> String {
+        match program {
+            Program::Builtin(provider) => provider.name(),
+            Program::Agent(name) => agents::brand(name).map_or(name.as_str(), |b| b.short),
+        }
+        .to_string()
+    }
+
+    // Uses a program for new tabs, and saves it.
+    fn pick_program(&mut self, program: &Program, cx: &mut Context<Workspace>) {
+        match program {
+            Program::Builtin(provider) => {
+                self.prefs.provider = *provider;
+                self.prefs.agent = None;
+            }
+            Program::Agent(name) => self.prefs.agent = Some(name.clone()),
+        }
+        self.save_prefs();
+        cx.notify();
+    }
+
+    // "New tabs run" past SEGMENTS_MAX choices: a pop-up button like the
+    // font's, naming the one in use, whose list has each program's mark
+    // after the check slot, as the new tab dialog shows them.
+    fn programs_popup(&mut self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let default = self.default_program();
+        let programs = Program::all(&self.kennel.agents);
+        let now = programs.iter().position(|p| *p == default).unwrap_or(0);
+        let labels: Vec<String> = programs.iter().map(|p| self.program_label(p)).collect();
+        let marks: Vec<AnyElement> = programs
+            .iter()
+            .map(|p| marks::program(p, &self.kennel.agents, popup_ink(t), t).into_any_element())
+            .collect();
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return div().into_any_element();
+        };
+        let mine = page.popup_list == PopupList::Programs;
+        let lit = page.popup.filter(|_| mine);
+        page.popup_drawn |= mine;
+        let scroll = page.popup_scroll.clone();
+        let button = popup_button(
+            "programs",
+            "New tabs run",
+            labels[now].clone(),
+            lit.is_some(),
+            W_POPUP,
+            t,
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                this.press_list(PopupList::Programs, now, window, cx)
+            }),
+        )
+        .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+            if e.is_keyboard() && !this.popup_enter(window, cx) {
+                this.open_list(PopupList::Programs, now, cx);
+            }
+        }));
+        let list = lit.map(|lit| {
+            let lines = labels
+                .into_iter()
+                .zip(marks)
+                .enumerate()
+                .map(|(i, (label, mark))| {
+                    let chosen = i == now;
+                    let check = div()
+                        .flex()
+                        .flex_none()
+                        .justify_center()
+                        .w(px(ICON_SM))
+                        .when(chosen, |el| {
+                            el.child(icon("icons/check.svg", ICON_SM, popup_ink(t)))
+                        });
+                    let lead = div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(S6))
+                        .child(check)
+                        .child(mark);
+                    popup_line_led(("programs-line", i), label, chosen, i == lit, lead, t)
+                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                            if let Some(Overlay::Settings(page)) = &mut this.overlay
+                                && page.popup.is_some_and(|at| at != i)
+                            {
+                                page.popup = Some(i);
+                                cx.notify();
+                            }
+                        }))
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.popup_pick(i, window, cx)),
+                        )
+                });
+            div().absolute().top(px(H_CTRL_MD + S4)).right_0().child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .snap_to_window_with_margin(px(S8))
+                        .child(
+                            popup_list("programs-list", "New tabs run", W_POPUP, &scroll, t)
+                                .children(lines),
+                        ),
+                )
+                .with_priority(1),
+            )
+        });
+        div()
+            .relative()
+            .flex_none()
+            .child(button)
+            .children(list)
             .into_any_element()
     }
 
@@ -3921,10 +4066,6 @@ pub(super) fn mark_tile(mark: impl IntoElement, t: &Tokens) -> Div {
         .child(mark)
 }
 
-// How far a card's rows of things (its sets, its saved prompts) start in
-// from the label of the setting they belong to, so they read as its own.
-pub(super) const UNDER_LABEL: f32 = S16;
-
 // Who made a theme, as the gallery's heading names them: the people or
 // group first in its credit, without the links and notes on where its
 // colors came from that follow them.
@@ -4022,7 +4163,6 @@ pub(super) fn item_none(text: &'static str, t: &Tokens) -> AnyElement {
         .flex()
         .flex_none()
         .items_center()
-        .pl(px(UNDER_LABEL))
         .min_h(px(H_SETTING_ROW))
         .border_t_1()
         .border_color(t.divider)
@@ -4042,11 +4182,12 @@ fn stop(row: Div, id: &'static str, handle: &FocusHandle, label: &'static str) -
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-// The words over the list of keys, with reset all beside them, off the
-// card and in line with the words on it. The heading above already says
-// "keys", so there is no label. They turn red when
-// saving a key failed, since that is said nowhere else.
-fn keys_row(words: String, error: bool, control: AnyElement, t: &Tokens) -> Div {
+// The words over a section's one card, off the card and in line with the
+// words on it, where the heading above already names what the card holds,
+// so there is no label: the keys' (with reset all beside them) and the
+// accounts'. The keys' turn red when saving a key failed, since that is
+// said nowhere else.
+fn intro_row(words: String, error: bool, control: AnyElement, t: &Tokens) -> Div {
     let color = if error { t.danger_text } else { t.text_muted };
     div()
         .flex()
@@ -4066,7 +4207,8 @@ fn keys_row(words: String, error: bool, control: AnyElement, t: &Tokens) -> Div 
 }
 
 // A theme as a card: the theme's own window in small, its name under it.
-// The one picked wears an accent ring and a check; the arrow keys' card a
+// The one picked wears a neutral ring and a check on a segment's knob, so
+// the page's one accent mark is the keyboard's; the arrow keys' card a
 // focus ring.
 fn theme_card(
     p: &'static Palette,
@@ -4124,7 +4266,7 @@ fn theme_card(
                 .child(div().truncate().child(p.name)),
         )
         .when(chosen, |el| {
-            el.child(focus_ring_at(R_MD, S4, t.accent)).child(
+            el.child(focus_ring_at(R_MD, S4, t.border_strong)).child(
                 div()
                     .absolute()
                     .top(px(S10))
@@ -4134,8 +4276,11 @@ fn theme_card(
                     .justify_center()
                     .size(px(ICON_LG))
                     .rounded_full()
-                    .bg(t.accent)
-                    .child(icon("icons/check.svg", ICON_XS, t.accent_fg)),
+                    .bg(t.knob)
+                    .border_1()
+                    .border_color(t.knob_edge)
+                    .shadow(t.shadow(Elevation::Raised))
+                    .child(icon("icons/check.svg", ICON_XS, t.text_primary)),
             )
         })
         .when(cursor && !chosen, |el| el.child(focus_ring(R_MD, t)))
@@ -4150,8 +4295,8 @@ fn theme_card(
 mod tests {
     use super::Prefs;
     use super::{
-        ENTRIES, PALETTES, SWITCHES, Section, Setting, THEME_DARK, THEME_LIGHT, galleries, in_view,
-        lines_label, moved, picked, short_credit,
+        ENTRIES, PALETTES, PANE_TOP, S16, SECTION_GAP, SWITCHES, Section, Setting, THEME_DARK,
+        THEME_LIGHT, galleries, in_view, landing, lines_label, moved, picked, short_credit,
     };
 
     #[test]
@@ -4246,6 +4391,39 @@ mod tests {
         assert!(!entry.description().contains("above"));
     }
 
+    // The picked theme's marks are neutral, and they show in every theme:
+    // the check reads on its knob, and the ring round the card stands off
+    // the page as a row's edge does (theme.rs holds border_strong to that).
+    #[test]
+    fn the_picked_themes_ring_and_check_show_in_every_theme() {
+        use super::super::color::{contrast, over};
+        for p in PALETTES {
+            let t = super::theme::derive(p, None);
+            let check = contrast(t.text_primary, t.knob);
+            assert!(check >= 4.5, "{}: check on its knob {check:.2}", p.id);
+            let ring = contrast(over(t.border_strong, t.bg_pane), t.bg_pane);
+            assert!(ring > 1.3, "{}: ring on the page {ring:.2}", p.id);
+        }
+    }
+
+    // A jump to the first section, from anywhere, puts the page back at
+    // its top, and one to any other lands its title as high as the first
+    // one's: the nav moving from one to the next doesn't nudge the title.
+    #[test]
+    fn every_section_title_lands_at_one_height() {
+        let title = |first: bool, top: f32| {
+            let above = if first { S16 } else { S16 + SECTION_GAP };
+            top + landing(first, top, 10_000.) + above
+        };
+        assert_eq!(landing(true, PANE_TOP, 10_000.), 0.);
+        let at_top = title(true, PANE_TOP);
+        for top in [400., 1890., 2689.] {
+            assert_eq!(title(false, top), at_top);
+        }
+        // Near the page's end the pane goes only as far as it can.
+        assert_eq!(landing(false, 2689., 900.), -900.);
+    }
+
     #[test]
     fn a_section_shows_while_any_of_it_is_between_the_panes_top_and_foot() {
         // A pane from 100 to 700.
@@ -4266,20 +4444,45 @@ mod tests {
         assert!(!shows(None, None));
     }
 
+    // The themes picked when the page opened lead their galleries, and
+    // every other card keeps its order behind them.
+    #[test]
+    fn the_picked_themes_lead_their_galleries() {
+        let ids = |g: &[(bool, Vec<&'static super::Palette>)], dark: bool| -> Vec<&'static str> {
+            g.iter()
+                .find(|(d, _)| *d == dark)
+                .map(|(_, cards)| cards.iter().map(|p| p.id).collect())
+                .unwrap_or_default()
+        };
+        let plain = galleries(true, "", &[]);
+        let led = galleries(true, "", &["nord", "solarized-light"]);
+        let (dark, light) = (ids(&led, true), ids(&led, false));
+        assert_eq!(dark[0], "nord");
+        assert_eq!(light[0], "solarized-light");
+        let rest: Vec<_> = ids(&plain, true)
+            .into_iter()
+            .filter(|id| *id != "nord")
+            .collect();
+        assert_eq!(dark[1..], rest[..]);
+        // A filter that leaves the lead out shows its cards as they are.
+        let found = galleries(true, "tokyo", &["nord"]);
+        assert_eq!(ids(&found, true), ids(&galleries(true, "tokyo", &[]), true));
+    }
+
     #[test]
     fn the_filter_finds_settings_and_themes() {
-        let all = galleries(true, "");
+        let all = galleries(true, "", &[]);
         assert_eq!(all.len(), 2);
         assert!(all[0].0, "the side in use comes first");
         assert_eq!(all[0].1.len() + all[1].1.len(), PALETTES.len());
-        let nord = galleries(false, "nord");
+        let nord = galleries(false, "nord", &[]);
         assert_eq!(nord.len(), 1);
         assert_eq!(nord[0].1[0].id, "nord");
         // Rosé pine is found without its accent.
-        let rose = galleries(true, "rose pine");
+        let rose = galleries(true, "rose pine", &[]);
         assert_eq!(rose.iter().map(|(_, c)| c.len()).sum::<usize>(), 3);
-        assert_eq!(galleries(true, "theme")[0].1.len(), 22);
-        assert!(galleries(true, "notify").is_empty());
+        assert_eq!(galleries(true, "theme", &[])[0].1.len(), 22);
+        assert!(galleries(true, "notify", &[]).is_empty());
         let found: Vec<_> = ENTRIES
             .iter()
             .filter(|e| e.matches("sleep"))
