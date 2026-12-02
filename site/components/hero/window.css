@@ -6,17 +6,14 @@
 
 /* ---------- rows ---------- */
 
-/* The open tab is lifted out of the list (the selected plane); a tab
-   waiting on you that isn't the open one gets a warm wash. The pointer
+/* The open tab is lifted out of the list (the selected plane). A tab
+   waiting on you has no wash: its ring and its pill say so. The pointer
    lights nothing on the sidebar's plane, as on a native sidebar. */
 .kw-row[aria-current="true"] {
   background-color: var(--app-selected);
 }
-.kw-row[data-wash="true"] {
-  background-color: var(--app-wash);
-}
 @media (hover: hover) and (pointer: fine) {
-  .kw-row:not([aria-current="true"]):not([data-wash="true"]):hover .kw-row-name {
+  .kw-row:not([aria-current="true"]):hover .kw-row-name {
     color: var(--app-fg);
   }
 }
@@ -144,8 +141,12 @@
   transform: translateY(-4px);
   pointer-events: none;
 }
+/* The usage popover rises from the meter under it. */
 .kw-popover {
-  transform-origin: 0 0;
+  transform-origin: 0 100%;
+}
+.kw-popover[data-open="false"] {
+  transform: translateY(4px);
 }
 /* One dim under everything modal, over the whole window. */
 .kw-scrim {

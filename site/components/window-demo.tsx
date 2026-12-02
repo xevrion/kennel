@@ -16,6 +16,7 @@ import {
   SidebarHeader,
   Terminal,
   Toasts,
+  UsageMeter,
   UsagePopover,
   type PointerState,
   type TabState,
@@ -51,8 +52,9 @@ type State = {
 const CLOSED: PickerState = { open: false, q: "", hi: 0, user: false };
 const SHUT: UsageState = { open: false, user: false };
 
-// Illustrative: how long each tab has worked or waited.
-const TIMERS: Record<string, string> = { login: "4m", hero: "38s" };
+// Illustrative: how long each tab has worked. A turn under a minute old
+// shows no timer, and a tab waiting on you under a minute says "Waiting".
+const TIMERS: Record<string, string> = { login: "4m" };
 
 // The working tab's lines already on screen when the page loads (what it
 // did before you looked); the rest stream in.
@@ -78,7 +80,7 @@ function clear(bucket: React.RefObject<number[]>) {
 }
 
 const COPIED: Toast = { id: "copied", icon: "copy", text: "Copied Claude's last answer, 12 lines" };
-const SLEPT: Toast = { id: "slept", icon: "sleep", text: "Slept 1 idle tab", more: "Freed 241 MB", action: "Wake" };
+const SLEPT: Toast = { id: "slept", icon: "sleep", text: "Slept 1 idle tab.", more: "Freed 241 MB.", action: "Wake It" };
 
 export function WindowDemo() {
   const reduce = usePrefersReducedMotion();
@@ -542,7 +544,16 @@ export function WindowDemo() {
   const waiting = statuses.filter((s) => s === "waiting").length;
   const working = statuses.filter((s) => s === "working").length;
   const narrow = fit.mode === "narrow";
-  const mixed = new Set(defs.map((d) => d.agent)).size > 1;
+  // The logo before a name: on the rows that run something other than most
+  // tabs do, and once more than a third of the rows show one, an empty
+  // column of its width on the rest, so every name starts on one edge.
+  const runs = new Map<string, number>();
+  for (const d of defs) runs.set(d.agent, (runs.get(d.agent) ?? 0) + 1);
+  const usual = [...runs.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  const marked = defs.filter((d) => d.agent !== usual).length;
+  const leadOf = (d: TabDef) => (runs.size < 2 ? null : d.agent !== usual ? "logo" : marked * 3 > defs.length ? "room" : null);
+  // The inbox shows in the header while something in it is new.
+  const inbox = defs.some((d) => state.tabs[d.id]?.unseen || state.tabs[d.id]?.status === "waiting");
   const groups: { folder: string; tabs: TabDef[] }[] = [
     { folder: "api", tabs: defs.filter((d) => d.folder === "api") },
     { folder: "site", tabs: defs.filter((d) => d.folder === "site") },
@@ -557,7 +568,7 @@ export function WindowDemo() {
       <div className="space-y-0.5">
         {g.tabs.map((def) => {
           const st = state.tabs[def.id];
-          const timer = st.status === "working" || st.status === "waiting" ? TIMERS[def.id] : undefined;
+          const timer = st.status === "waiting" ? "Waiting" : st.status === "working" ? TIMERS[def.id] : undefined;
           return (
             <Row
               key={def.id}
@@ -570,7 +581,7 @@ export function WindowDemo() {
               indent={!!g.folder}
               n={n++}
               added={def.id === state.extra?.id}
-              mixed={mixed}
+              lead={leadOf(def)}
               timer={timer}
               tall={narrow}
               onHover={() => {
@@ -598,12 +609,17 @@ export function WindowDemo() {
         awake={awake}
         compact={narrow}
         countLit={state.usage.open}
+        inbox={inbox}
         onCount={toggleUsage}
       />
       <nav className="flex-1 overflow-hidden pt-1 pr-2.5 pb-2 pl-2">{rowsEl}</nav>
       {/* The footer's field and buttons are keys and a mouse's; a phone has
           neither, and the room goes to the pane instead. */}
+      <UsageMeter lit={state.usage.open} onOpen={toggleUsage} />
       {!narrow && <SidebarFooter lit={state.keysLit} onJump={() => openPicker()} />}
+      {narrow && <div className="h-1.5 flex-none" />}
+      {/* The popover rises from the meter, over the rows above it. */}
+      <UsagePopover open={state.usage.open} bottom={narrow ? 70 : 112} />
       <Toasts toasts={state.toasts} bottom={narrow ? 8 : 54} />
     </aside>
   );
@@ -680,7 +696,6 @@ export function WindowDemo() {
                     onHi={(hi) => setPicker({ hi })}
                   />
                 )}
-                <UsagePopover open={state.usage.open} />
               </div>
             </AppWindow>
             {!reduce && <FakePointer {...pointer} />}
