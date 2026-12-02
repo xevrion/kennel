@@ -10,7 +10,6 @@ use gpui_kit::*;
 use kennel::folders::AccountLabel;
 use kennel::git::Head;
 use kennel::paths::tilde;
-use kennel::provider::Provider;
 use kennel::text::{columns, fit, last_folder};
 
 use super::controls::{
@@ -34,7 +33,7 @@ use super::theme::{self, Elevation, Tokens, UI_AVG};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
-use crate::app::{Kennel, Status, Tab};
+use crate::app::{Status, Tab};
 use crate::assets::{GIT_BRANCH, USER};
 use crate::{platform, procs};
 
@@ -42,95 +41,14 @@ use crate::{platform, procs};
 // status slot and its gap, under the name.
 pub(super) const PAD_RIGHT: f32 = 10.;
 pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
-// The program mark before the name, and its gap, on a row that shows it:
-// the second line, and a note being written there, move in past it too.
+// The program mark before the name, and its gap: every row has one, so
+// the names start on one edge, and the second line, and a note being
+// written there, move in past it too.
 pub(super) const LEAD_MARK: f32 = ICON + S8;
 
-pub(super) fn lead(tab: &Tab, kennel: &Kennel) -> f32 {
-    MarkColumn::listed(kennel).lead(tab)
-}
 // The box a row's status glyph, a folder's chevron and the sleeping tabs'
 // ring sit centered in, so every first mark lines up down the list.
 pub(super) const STATUS_SLOT: f32 = 12.;
-
-// Whether the tabs run more than one program, the only time a row's
-// program mark tells them apart.
-pub(super) fn mixes_programs(tabs: &[Tab]) -> bool {
-    let Some(first) = tabs.first() else {
-        return false;
-    };
-    !tabs.iter().all(|tab| program_of(tab) == program_of(first))
-}
-
-// What a tab runs, as its mark tells it: the program, and the agent of
-// its own when it runs one.
-fn program_of(tab: &Tab) -> (Provider, Option<&str>) {
-    (tab.spec.provider, tab.spec.agent.as_deref())
-}
-
-// The program most of the tabs run, the one first in the list on a tie.
-// Only the rows that run something else show their mark: one shell among
-// thirty claude tabs reads at once when the claude rows stay quiet.
-pub(super) fn usual_program(tabs: &[Tab]) -> Option<(Provider, Option<&str>)> {
-    let mut counts: Vec<((Provider, Option<&str>), usize)> = Vec::new();
-    for tab in tabs {
-        let program = program_of(tab);
-        match counts.iter_mut().find(|(p, _)| *p == program) {
-            Some((_, n)) => *n += 1,
-            None => counts.push((program, 1)),
-        }
-    }
-    let most = counts.iter().map(|(_, n)| *n).max()?;
-    counts.into_iter().find(|(_, n)| *n == most).map(|(p, _)| p)
-}
-
-// Where the rows' program marks go. Only the rows that run something
-// other than most show one, so one shell among thirty claude tabs reads at
-// once. Once more than a third of the rows show a mark, they are no longer
-// exceptions: then every row keeps the mark's column, empty on the rows
-// that run the usual program, so all the names start on one edge. The
-// usual program is the one most of the window's tabs run, wherever they
-// are, so a tab's mark stays as folders fold; the third counts only the
-// rows the sidebar lists, which are what the edge is seen on.
-pub(super) struct MarkColumn<'a> {
-    usual: Option<(Provider, Option<&'a str>)>,
-    every_row: bool,
-}
-
-impl<'a> MarkColumn<'a> {
-    // Over the sidebar's rows: a tab in a folded folder, a hidden sleeping
-    // one or another workspace's has none.
-    pub(super) fn listed(kennel: &'a Kennel) -> MarkColumn<'a> {
-        let tabs = &kennel.tabs;
-        let listed = (0..tabs.len()).filter(|&i| !kennel.hidden(i));
-        MarkColumn::of(tabs, listed.map(|i| &tabs[i]))
-    }
-
-    pub(super) fn of(tabs: &'a [Tab], listed: impl Iterator<Item = &'a Tab>) -> MarkColumn<'a> {
-        let usual = usual_program(tabs).filter(|_| mixes_programs(tabs));
-        let (mut rows, mut marked) = (0, 0);
-        for tab in listed {
-            rows += 1;
-            marked += usize::from(usual.is_some_and(|usual| program_of(tab) != usual));
-        }
-        MarkColumn {
-            usual,
-            every_row: marked * 3 > rows,
-        }
-    }
-
-    pub(super) fn shows(&self, tab: &Tab) -> bool {
-        self.usual.is_some_and(|usual| program_of(tab) != usual)
-    }
-
-    // How far the row's name moves in past the column.
-    pub(super) fn lead(&self, tab: &Tab) -> f32 {
-        match self.every_row || self.shows(tab) {
-            true => LEAD_MARK,
-            false => 0.,
-        }
-    }
-}
 
 // The color of a word at a row's end: quiet, waiting on you (a limit
 // stop), or lit for what kennel will do by itself (a resume it is armed
@@ -652,17 +570,12 @@ impl Workspace {
                 .tooltip_show_delay(tooltip_delay())
                 .child(mark)
         });
-        // While the list mixes programs, the rows that run something other
-        // than most of them show its mark before the name, past the status
-        // slot, and their name moves in past it.
-        let column = MarkColumn::listed(&self.kennel);
-        let lead = column.lead(tab);
         // The list's side padding, the row's own and the second line's indent.
         let row_room = px(self.sidebar.width
             - LIST_LEFT
             - indent
             - LIST_RIGHT
-            - (ROW_X + PAD_RIGHT + LINE_2 + lead));
+            - (ROW_X + PAD_RIGHT + LINE_2 + LEAD_MARK));
         // How long it has waited on you or worked, at the end of the first
         // line, or till when it is snoozed (snooze.rs).
         let (timer, timer_room) = self
@@ -849,12 +762,7 @@ impl Workspace {
             None if unseen_end => Some(marks::unseen(&t)),
             None => None,
         };
-        // The usual program's rows leave the column empty when every row
-        // keeps it.
-        let program = (lead > 0.).then(|| match column.shows(tab) {
-            true => marks::tab(&tab.spec, &self.kennel.agents, ink, &t).into_any_element(),
-            false => div().flex_none().w(px(ICON)).into_any_element(),
-        });
+        let program = marks::tab(&tab.spec, &self.kennel.agents, ink, &t);
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
         // A bigger target than the glyph, without moving it: the padding
@@ -913,7 +821,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .h(px(Type::Small.metrics().1))
-                .pl(px(LINE_2 + lead))
+                .pl(px(LINE_2 + LEAD_MARK))
                 .typ(Type::Small)
                 .text_color(second)
                 .whitespace_nowrap()
@@ -1009,7 +917,7 @@ impl Workspace {
                     .gap(px(S8))
                     .h(px(Type::Body.metrics().1))
                     .child(glyph)
-                    .children(program)
+                    .child(program)
                     .child(name)
                     .children(name_marks)
                     .child(trailing),
@@ -1442,10 +1350,12 @@ pub(super) fn rename_input(
 #[cfg(test)]
 mod tests {
     use super::{
-        ACCOUNT_CHARS, LEAD_MARK, MarkColumn, UI_AVG, Where, folder_name_room, mixes_programs,
-        name_clipped, row_description, usual_branch, usual_program, where_it_works,
+        ACCOUNT_CHARS, UI_AVG, Where, folder_name_room, name_clipped, row_description,
+        usual_branch, where_it_works,
     };
     use crate::app::Tab;
+    use crate::ui::{logos, marks};
+    use kennel::agents::Program;
     use kennel::provider::Provider;
     use std::time::Duration;
 
@@ -1505,89 +1415,28 @@ mod tests {
         );
     }
 
-    // A row's program mark shows only while the tabs run more than one.
+    // Every row shows what it runs before its name, whatever the rest of
+    // the list runs: a list of Claude tabs shows Claude's logo on each, and
+    // a shell among them its terminal glyph.
     #[test]
-    fn the_program_mark_shows_only_on_a_mixed_list() {
-        assert!(!mixes_programs(&[]));
-        let claude = [
-            tab(1, Provider::Claude, None),
-            tab(2, Provider::Claude, None),
-        ];
-        assert!(!mixes_programs(&claude));
-        let mixed = [
-            tab(1, Provider::Claude, None),
-            tab(2, Provider::Codex, None),
-        ];
-        assert!(mixes_programs(&mixed));
-        let agent = [
-            tab(1, Provider::Claude, None),
-            tab(2, Provider::Claude, Some("mine")),
-        ];
-        assert!(mixes_programs(&agent));
-    }
-
-    // Only the rows that run something other than most of the list show
-    // their mark; on a tie, the program first in the list is the usual one.
-    #[test]
-    fn only_the_rows_that_differ_show_their_program() {
-        let list = [
-            tab(1, Provider::Claude, None),
-            tab(2, Provider::Shell, None),
-            tab(3, Provider::Claude, None),
-            tab(4, Provider::Shell, Some("mine")),
-        ];
-        assert_eq!(usual_program(&list), Some((Provider::Claude, None)));
-        let shown: Vec<bool> = list
-            .iter()
-            .map(|t| MarkColumn::of(&list, list.iter()).shows(t))
-            .collect();
-        assert_eq!(shown, [false, true, false, true]);
-        let tie = [
-            tab(1, Provider::Codex, None),
-            tab(2, Provider::Claude, None),
-        ];
-        assert_eq!(usual_program(&tie), Some((Provider::Codex, None)));
-        assert!(MarkColumn::of(&tie, tie.iter()).shows(&tie[1]));
-        let one = [tab(1, Provider::Claude, None)];
-        assert!(!MarkColumn::of(&one, one.iter()).shows(&one[0]));
-        assert_eq!(usual_program(&[]), None);
-    }
-
-    // One shell among many claude tabs keeps the claude names on the edge
-    // they always had. Past a third of the rows with a mark, every row
-    // keeps the mark's column, so the names start on one edge.
-    #[test]
-    fn names_share_one_edge_once_marks_are_common() {
-        let mut few: Vec<Tab> = (0..9).map(|i| tab(i, Provider::Claude, None)).collect();
-        few.push(tab(9, Provider::Shell, None));
-        let column = MarkColumn::of(&few, few.iter());
-        assert_eq!(column.lead(&few[0]), 0.);
-        assert_eq!(column.lead(&few[9]), LEAD_MARK);
-        // 5 of 15 is a third, still the exception.
-        let mut third: Vec<Tab> = (0..10).map(|i| tab(i, Provider::Claude, None)).collect();
-        third.extend((10..15).map(|i| tab(i, Provider::Shell, None)));
-        assert_eq!(MarkColumn::of(&third, third.iter()).lead(&third[0]), 0.);
-        // 6 of 15 is past it: the claude rows keep the empty column.
-        third.push(tab(15, Provider::Codex, None));
-        third.remove(0);
-        let column = MarkColumn::of(&third, third.iter());
-        assert!(third.iter().all(|t| column.lead(t) == LEAD_MARK));
-        assert!(!column.shows(&third[0]));
-        assert!(column.shows(&third[14]));
-        // Only the rows listed count toward the third: with the shells
-        // folded away, the claude rows keep their edge, and a shell still
-        // shows its mark when it is listed again.
-        let listed = third.iter().filter(|t| t.spec.provider == Provider::Claude);
-        let column = MarkColumn::of(&third, listed);
-        assert_eq!(column.lead(&third[0]), 0.);
-        assert!(column.shows(&third[14]));
-        // A list of one program has no column at all.
-        let same: Vec<Tab> = (0..4).map(|i| tab(i, Provider::Codex, None)).collect();
-        let column = MarkColumn::of(&same, same.iter());
+    fn every_row_shows_its_program() {
+        let mut list: Vec<Tab> = (0..8).map(|i| tab(i, Provider::Claude, None)).collect();
+        list.push(tab(8, Provider::Codex, None));
+        list.push(tab(9, Provider::Shell, None));
+        list.push(tab(10, Provider::Claude, Some("mine")));
+        let shown: Vec<Program> = list.iter().map(|t| marks::chosen(&t.spec)).collect();
         assert!(
-            same.iter()
-                .all(|t| column.lead(t) == 0. && !column.shows(t))
+            shown[..8]
+                .iter()
+                .all(|p| *p == Program::Builtin(Provider::Claude))
         );
+        assert_eq!(shown[8], Program::Builtin(Provider::Codex));
+        assert_eq!(shown[9], Program::Builtin(Provider::Shell));
+        assert_eq!(shown[10], Program::Agent("mine".into()));
+        assert!(logos::of_provider(Provider::Claude).is_some());
+        assert!(logos::of_provider(Provider::Codex).is_some());
+        // A shell has no logo: it draws the terminal glyph instead.
+        assert!(logos::of_provider(Provider::Shell).is_none());
     }
 
     // The branch most of a folder's tabs share goes without saying on

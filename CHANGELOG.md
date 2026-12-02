@@ -26,9 +26,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents Kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
-  terminal. They sit before the name in the sidebar (on the tabs that run something other
-  than most of its tabs, so one shell among Claude tabs stands out), the pane header and the quick switcher, and beside sessions in the picker, the library and
-  the new tab dialog.
+  terminal. They sit before the name in the sidebar, the pane header and the quick
+  switcher, and beside sessions in the picker, the library and the new tab dialog.
 
 - More ways to install Kennel, each tried in CI against the published release:
   Homebrew on macOS (`brew install --cask xevrion/tap/kennel`) and on Linux
@@ -94,9 +93,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
   darker.
 - The edge round picked tabs and the terminal's cursor stand out at 3:1 or more in every
   theme. The cursor was faint in Kennel Light, Catppuccin Latte and Ayu Light.
-- Tab names in the sidebar start on one edge once more than a third of the rows it lists
-  show a program logo: every row keeps the logo's room, and the rows of the usual program leave it
-  empty. With only a few logos, they stand out as before.
+- Every tab shows its agent's logo before its name, even when all your tabs run the same
+  agent. The quick switcher, the picker and the library show the logo on every row too.
 - A limit stop on a row's end is an amber pill, like the waiting time and “Braked”, so every
   stop that waits on you looks the same.
 - With two lines per row, when every tab of a folder is on a branch, the one most of them

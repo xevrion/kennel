@@ -2212,13 +2212,6 @@ impl Workspace {
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_AVG).floor() as usize;
         let today = local_day(now);
-        // A row starts with its agent's mark only while the list can hold
-        // more than one agent's sessions: otherwise the same mark down every
-        // row says nothing.
-        let mixed = library.agent.is_none()
-            && list
-                .first()
-                .is_some_and(|first| list.iter().any(|s| s.provider != first.provider));
         range
             .filter_map(|ix| {
                 let line = library.lines.get(ix)?;
@@ -2245,7 +2238,7 @@ impl Workspace {
                     Line::More { folder, count, .. } => {
                         let name = folder_name(folder, home);
                         return Some(
-                            more_row(*count, &name, mixed, selected, &t)
+                            more_row(*count, &name, selected, &t)
                                 .id(("library-row", ix))
                                 .option(selected)
                                 .on_click(
@@ -2280,7 +2273,7 @@ impl Workspace {
                 let facts = self.shelf.facts(s);
                 let row = Row {
                     label: self.kennel.label(s).to_string(),
-                    provider: mixed.then_some(s.provider),
+                    provider: s.provider,
                     folder: folder.map(|name| start(&name, folder_chars)),
                     // Beside its share, the model calls it made in the same
                     // days, not the turns of its whole life.
@@ -3015,7 +3008,7 @@ fn row_hover(selected: bool, t: &Tokens) -> Hsla {
 
 // The older sessions a project holds past its newest few; enter or a click
 // lists them all.
-fn more_row(count: usize, name: &str, marked: bool, selected: bool, t: &Tokens) -> Div {
+fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
     let hover = row_hover(selected, t);
     div()
         .relative()
@@ -3025,7 +3018,7 @@ fn more_row(count: usize, name: &str, marked: bool, selected: bool, t: &Tokens) 
         .w_full()
         .h(px(ROW))
         .px(px(INSET_X))
-        .when(marked, |el| el.pl(px(INSET_X + MARK + MARK_GAP)))
+        .pl(px(INSET_X + MARK + MARK_GAP))
         .rounded(px(R_SM))
         .hover(move |s| s.bg(hover))
         .typ(Type::Small)
@@ -3340,8 +3333,8 @@ fn counted(what: &str, times: usize, t: &Tokens) -> Div {
 
 struct Row<'a> {
     label: String,
-    // Its agent's mark, when the list holds more than one agent's.
-    provider: Option<Provider>,
+    // Its agent, whose mark starts the row.
+    provider: Provider,
     // In the day view and when searching inside, where no heading names it.
     folder: Option<String>,
     // None where the list is too narrow for it; empty until read.
@@ -3414,20 +3407,14 @@ impl Row<'_> {
                 .text_color(t.text_muted)
                 .child(text)
         };
-        let indent = if self.provider.is_some() {
-            MARK + MARK_GAP
-        } else {
-            0.
-        };
-        let mark = self.provider.map(|provider| {
-            div()
-                .flex()
-                .flex_none()
-                .justify_center()
-                .w(px(MARK))
-                .mr(px(MARK_GAP))
-                .child(marks::provider(provider, t.text_secondary, t))
-        });
+        let indent = MARK + MARK_GAP;
+        let mark = div()
+            .flex()
+            .flex_none()
+            .justify_center()
+            .w(px(MARK))
+            .mr(px(MARK_GAP))
+            .child(marks::provider(self.provider, t.text_secondary, t));
         let line = div()
             .flex()
             .items_center()
@@ -3440,7 +3427,7 @@ impl Row<'_> {
                     .flex_1()
                     .min_w_0()
                     .items_center()
-                    .children(mark)
+                    .child(mark)
                     .child(title),
             )
             .children(self.folder.map(|f| column(FOLDER, f).justify_start()))
