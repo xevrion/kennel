@@ -1361,25 +1361,6 @@ impl Workspace {
         let longest = path_column(&paths, varied, path_chars);
         let path_width = path_width.min(px((UI_AVG * longest as f32).ceil()));
         let path = |cwd: &Path| quiet_path(&tilde(cwd, home), varied, path_chars);
-        // A row starts with its program's mark only while the rows listed
-        // ran more than one program, as in the library and the sidebar: the
-        // same claude mark down every row said nothing.
-        let programs: Vec<(Provider, Option<&str>)> = picker
-            .matches
-            .iter()
-            .filter_map(|&item| {
-                match item {
-                    Item::Closed(at) => self.kennel.closed.get(at).map(|c| &c.tab),
-                    Item::Printed(at) => (picker.printed.get(at))
-                        .and_then(|p| self.kennel.by_id(p.tab))
-                        .map(|tab| &tab.spec),
-                    Item::Session(i) => return list.get(i).map(|s| (s.provider, None)),
-                    Item::Heading(_) => None,
-                }
-                .map(|spec| (spec.provider, spec.agent.as_deref()))
-            })
-            .collect();
-        let mixed = programs.iter().any(|p| *p != programs[0]);
         // Every row of a list stands as tall, headings too.
         let height = if picker.inside { HIT_ROW } else { ROW };
         range
@@ -1406,10 +1387,8 @@ impl Workspace {
                         };
                         Row {
                             label: format!("{} · {place}", printed.name),
-                            mark: mixed.then(|| {
-                                marks::tab(&tab.spec, &self.kennel.agents, ink, &t)
-                                    .into_any_element()
-                            }),
+                            mark: marks::tab(&tab.spec, &self.kennel.agents, ink, &t)
+                                .into_any_element(),
                             path: path(&tab.spec.cwd),
                             path_width,
                             open: None,
@@ -1426,10 +1405,8 @@ impl Workspace {
                         let closed = self.kennel.closed.get(at)?;
                         Row {
                             label: closed.name(),
-                            mark: mixed.then(|| {
-                                marks::tab(&closed.tab, &self.kennel.agents, ink, &t)
-                                    .into_any_element()
-                            }),
+                            mark: marks::tab(&closed.tab, &self.kennel.agents, ink, &t)
+                                .into_any_element(),
                             path: path(&closed.tab.cwd),
                             path_width,
                             open,
@@ -1446,9 +1423,7 @@ impl Workspace {
                         let session = list.get(i)?;
                         Row {
                             label: self.kennel.label(session).to_string(),
-                            mark: mixed.then(|| {
-                                marks::provider(session.provider, ink, &t).into_any_element()
-                            }),
+                            mark: marks::provider(session.provider, ink, &t).into_any_element(),
                             path: path(&session.cwd),
                             path_width,
                             open,
@@ -1580,8 +1555,8 @@ fn heading(title: &'static str, height: f32, t: &Tokens) -> Div {
 
 struct Row<'a> {
     label: String,
-    // Its program's mark, when the rows listed ran more than one program.
-    mark: Option<AnyElement>,
+    // Its program's mark, before the title.
+    mark: AnyElement,
     path: String,
     path_width: Pixels,
     // The status of the tab the session is open in.
@@ -1617,12 +1592,8 @@ fn title_marks(label: &str, hit: &Hit) -> Option<Vec<Range<usize>>> {
 impl Row<'_> {
     fn render(self, id: impl Into<ElementId>, t: &Tokens) -> Stateful<Div> {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        // The snippet lines up under the title, past the mark if any.
-        let indent = if self.mark.is_some() {
-            MARK + MARK_GAP
-        } else {
-            0.
-        };
+        // The snippet lines up under the title, past the mark.
+        let indent = MARK + MARK_GAP;
         let tag = SessionTag::of(self.open, self.live, false).map(|tag| tag.render(t));
         let unknown = self.unknown.then(|| {
             badge("Unknown", Tone::Warn, t)
@@ -1671,14 +1642,14 @@ impl Row<'_> {
             .gap(px(MARK_GAP))
             .w_full()
             .h(px(H_BADGE))
-            .children(self.mark.map(|mark| {
+            .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK))
-                    .child(mark)
-            }))
+                    .child(self.mark),
+            )
             .child(title)
             // No column at all when no row shows a path, so the titles
             // get its room and its gap back.

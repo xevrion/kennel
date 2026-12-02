@@ -11,7 +11,7 @@ use super::controls::{tooltip, tooltip_delay};
 use super::sidebar::ROW_X;
 use super::style::px;
 use super::style::{S4, S8, Type, TypeExt, advance};
-use super::tab_row::{LINE_2, Renaming, rename_input};
+use super::tab_row::{LEAD_MARK, LINE_2, Renaming, rename_input};
 use super::theme::{self, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::NoteTab;
@@ -83,7 +83,7 @@ impl Workspace {
         Some(
             div()
                 .absolute()
-                .left(px(ROW_X + LINE_2 + super::tab_row::lead(tab, &self.kennel)))
+                .left(px(ROW_X + LINE_2 + LEAD_MARK))
                 .right(px(S8))
                 // The second line ends 6 px above the row's bottom. Centered
                 // on it the 24 px field would cut into the name, so it sits

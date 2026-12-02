@@ -330,11 +330,15 @@ pub fn program(program: &Program, agents: &[Agent], color: Hsla, t: &Tokens) -> 
 }
 
 pub fn tab(spec: &TabSpec, agents: &[Agent], color: Hsla, t: &Tokens) -> Div {
-    let chosen = match &spec.agent {
+    program(&chosen(spec), agents, color, t)
+}
+
+// What a tab's mark shows it runs: the agent of its own, or the program.
+pub fn chosen(spec: &TabSpec) -> Program {
+    match &spec.agent {
         Some(name) => Program::Agent(name.clone()),
         None => Program::Builtin(spec.provider),
-    };
-    program(&chosen, agents, color, t)
+    }
 }
 
 // The agent's logo when it is one kennel knows, or one of a few icons by

@@ -469,7 +469,7 @@ impl Workspace {
 
     // A tab reads like its sidebar row, with the same marks in the same
     // places: its status (only one worth showing, or the unseen dot), what
-    // it runs while the tabs run more than one program, and its name, dim
+    // it runs, and its name, dim
     // asleep and a step heavier with a turn you haven't seen; then its
     // folder as a quiet tag unless it is listed under its folder's heading,
     // the unseen pip when the status took the slot, and its path only when
@@ -504,8 +504,12 @@ impl Workspace {
                 })
                 .into_any_element();
                 let pip = (tab.unseen && !unseen_lead).then(|| marks::unseen(t));
-                let program = super::tab_row::mixes_programs(&self.kennel.tabs)
-                    .then(|| marks::tab(&tab.spec, &self.kennel.agents, t.text_secondary, t));
+                let program = Some(marks::tab(
+                    &tab.spec,
+                    &self.kennel.agents,
+                    t.text_secondary,
+                    t,
+                ));
                 let color = match shape {
                     Shape::Sleeping => t.asleep_text,
                     _ => t.text_primary,

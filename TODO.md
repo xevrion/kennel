@@ -639,6 +639,9 @@ commit once it lands and is tried on a real screen.
         the tabs run more than one program now (sc-scale). The session picker
         does the same for its rows, and the quick switcher drops the dot of
         a tab that is only running (ui-scale taste pass).
+      - [x] Every tab row shows its agent's logo again, even when all the
+        tabs run one program, as do the quick switcher, the picker and the
+        library (always-logos).
       - [x] Everything is too small for a real screen: 12 px text, 12 to 14
         px faint icons, one grey for names, glyphs and counts. sc-scale sets
         names at 14 px, meta at 12 to 13, dialog titles at 16, icons at 16
