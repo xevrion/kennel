@@ -22,10 +22,11 @@ setting (running `gsettings`), then starts the first of `pw-play`, `paplay`, `ap
 of the answer is kept. At start on Linux Kennel asks the desktop's settings portal, on your
 session bus, what a double click on a title bar should do (GNOME's
 `action-double-click-titlebar`), and keeps the answer in memory only. It also reads whether
-the system asks for less motion, at start, when the setting changes and when its window comes
-to the front: GNOME's `enable-animations` through the same portal (and its `SettingChanged`
-signal) on Linux, NSWorkspace's reduce motion setting on a Mac and
-`SPI_GETCLIENTAREAANIMATION` on Windows. That answer is kept in memory only too.
+the system asks for less motion, at start and when the setting changes: the portal's
+`reduced-motion` and GNOME's `enable-animations` through the same portal (and its
+`SettingChanged` signal) on Linux, and NSWorkspace's reduce motion setting on a Mac. On
+Windows it reads `SPI_GETCLIENTAREAANIMATION` at start and each time its window comes to the
+front. That answer is kept in memory only too.
 
 ## What Kennel Keeps
 

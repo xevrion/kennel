@@ -318,6 +318,14 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Fixed
 
+- Kennel follows the system's reduce motion setting: System Settings › Accessibility ›
+  Display › “Reduce motion” on a Mac, “Reduce animation” on GNOME or the desktop portal's
+  reduced motion setting on other Linux desktops, and “Animation effects” off on Windows.
+  The sidebar's slide, the toasts, the segment thumbs and the spinners now hold still with
+  it on; until now it was never read. It is read again when it changes (on Windows, when
+  Kennel's window comes to the front). Not tried on Windows yet.
+- Toasts behind the newest one in the stack no longer let the sidebar show through them:
+  each stays opaque and shades a step further back.
 - The agent presets match their vendors' docs as of 2026-12-01: Copilot and Grok tabs are
   given a session id and wake into that session (checked against their docs, not yet tried
   with those CLIs), a Vibe tab wakes into its folder's latest session, and Cursor is named
@@ -326,13 +334,6 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - Opening a Codex session, or waking a Codex tab, no longer asks about Codex's shared server
   (`codex app-server --managed-daemon`, from Codex 0.157), which runs until the account goes
   idle and has a session open only for a Codex that Kennel sees for itself.
-- Kennel follows the system's reduce motion setting: System Settings › Accessibility ›
-  Display › "Reduce motion" on a Mac, "Reduce animation" on GNOME and "Animation effects"
-  off on Windows. The sidebar's slide, the toasts, the segment thumbs and the spinners now
-  hold still with it on; until now it was never read. It is read again when it changes
-  (on Windows, when Kennel's window comes to the front). Not tried on Windows yet.
-- Toasts behind the newest one in the stack no longer let the sidebar show through them:
-  each stays opaque and shades a step further back.
 - A new zsh tab no longer shows a highlighted “%” above its first prompt. A tab's program
   now starts at the size of the pane it shows in, the first tab after Kennel starts and each
   pane of a split or a race included, instead of at 120 by 40 until its first screen.
