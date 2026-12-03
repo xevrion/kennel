@@ -48,7 +48,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       live: ${{ steps.version.outputs.live }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: version
         env:
           WANT: ${{ inputs.version }}
@@ -74,7 +74,7 @@ jobs:
       LIVE: ${{ needs.version.outputs.live }}
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: curl -fsSL https://getkennel.dev/install.sh | sh
         run: |
           export HOME=$RUNNER_TEMP/home
@@ -136,7 +136,7 @@ jobs:
       LIVE: ${{ needs.version.outputs.live }}
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: brew install --cask xevrion/tap/kennel
         run: |
           if [ "$LIVE" != true ]; then
@@ -183,7 +183,7 @@ jobs:
       LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # What every Linux desktop has; a bare runner may not.
       - name: Desktop libraries
         run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
@@ -269,7 +269,7 @@ jobs:
       LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Desktop libraries
         run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
       # The release's own AppImage when it has one. 0.1.0 shipped without
@@ -306,7 +306,7 @@ jobs:
           got=$("$image" --appimage-extract-and-run --version)
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: env.APPIMAGE == 'built'
         with:
           name: appimage-${{ env.VERSION }}
@@ -368,7 +368,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: makepkg -si on kennel-bin
         run: |
           pacman -Syu --noconfirm --needed base-devel namcap sudo
@@ -406,7 +406,7 @@ jobs:
       LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Desktop libraries
         run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
       - name: Homebrew
@@ -454,8 +454,8 @@ jobs:
       LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
       - name: nix build and nix run
         if: env.LIVE != 'true'
         run: |
@@ -501,7 +501,7 @@ jobs:
         shell: [pwsh, powershell]
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: irm https://getkennel.dev/install.ps1 | iex
         shell: pwsh
         run: |
@@ -570,7 +570,7 @@ jobs:
       LIVE: ${{ needs.version.outputs.live }}
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: scoop bucket add xevrion https://github.com/xevrion/scoop-bucket; scoop install xevrion/kennel
         shell: pwsh
         run: ./desktop/packaging/windows/test-channels.ps1 -SkipWinget -Version $env:VERSION -Live:($env:LIVE -eq "true")
@@ -582,7 +582,7 @@ jobs:
       LIVE: ${{ needs.version.outputs.live }}
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Live, a package winget's source doesn't list yet is a warning and a
       # line in the run's summary, "not yet published", not a failure.
       - name: winget install --id Xevrion.Kennel -e
