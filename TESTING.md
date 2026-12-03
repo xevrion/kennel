@@ -62,6 +62,12 @@ first time.
 That makes `dist/macos/Kennel.app` and opens it. You can drag it into Applications. To try a
 newer version later: `git pull`, then the same build line.
 
+If your keychain has a "Developer ID Application" certificate, the build is signed with it,
+under the hardened runtime, so macOS keeps the permissions you gave Kennel (notifications,
+for one) when you build it again. Without one it is signed ad hoc, and each build is a new
+app to macOS. `KENNEL_SIGN_IDENTITY` names another identity, and `KENNEL_SIGN_IDENTITY=-`
+signs ad hoc.
+
 You need `claude` for the Claude checks and `codex` for the Codex one. Kennel finds them on
 the `PATH` your login shell sets up, even when opened from Finder or the Dock.
 

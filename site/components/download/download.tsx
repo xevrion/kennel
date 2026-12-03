@@ -163,6 +163,9 @@ function CopyChip({ text }: { text: string }) {
 // `brief` is the hero's: one line under the install line, with the Mac's
 // command folded away behind "how to open it", so the first screen keeps
 // room for the app and the warning doesn't outweigh the download.
+// The release workflow can now notarize the Mac app (docs/RELEASING.md,
+// "Signing the Mac build"), but 0.1.0 went out without it: drop MacNote
+// and MacBrief's "not signed" copy at the first notarized release.
 export function DownloadNote({ className = "", brief = false }: { className?: string; brief?: boolean }) {
   const os = useOs();
   if (os === "macos") return brief ? <MacBrief className={className} /> : <MacNote className={className} />;

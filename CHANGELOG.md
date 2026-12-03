@@ -8,6 +8,11 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Added
 
+- A Mac build made with `desktop/packaging/macos/build.sh` is signed with the Developer ID
+  certificate in your keychain, if it has one, under the hardened runtime, so macOS keeps
+  the permissions it gave Kennel when you build it again. Without one it is signed ad hoc,
+  as before, and `KENNEL_SIGN_IDENTITY=-` asks for that.
+
 - The sidebar's tabs carry roles, names and status for screen readers: a tree named “Tabs”
   of folders and tabs, the open tab selected, each tab saying its status after its name,
   such as “Waiting on you, 3 minutes” or “Finished, not seen yet”, and each folder how many

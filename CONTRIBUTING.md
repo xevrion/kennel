@@ -87,7 +87,8 @@ cargo run --features mac-test
 
 `mac-test` has GPUI compile its Metal shaders when the app starts, so you
 don't need full Xcode. `desktop/packaging/macos/build.sh --open` builds and
-opens a `Kennel.app` the same way. The macOS version is new: if something
+opens a `Kennel.app` the same way, signed with the Developer ID in your
+keychain if there is one, or ad hoc (`KENNEL_SIGN_IDENTITY=-` asks for ad hoc). The macOS version is new: if something
 doesn't build or run, open an issue with what happened.
 
 ### Windows
