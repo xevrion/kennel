@@ -12,9 +12,15 @@
 # needed for a test build: the `mac-test` feature has GPUI compile its Metal
 # shaders when the app starts instead of with Xcode's Metal compiler. A
 # release build compiles them with Xcode's, so it needs full Xcode (the
-# release workflow's Mac has it). The app is signed ad hoc, which opens
-# without a warning when it arrives without the quarantine mark (the
-# one-line install); signing with a Developer ID and notarizing come later.
+# release workflow's Mac has it).
+#
+# The app is signed with the first "Developer ID Application" identity in
+# the keychain, under the hardened runtime, so every build keeps one
+# identity and macOS keeps the permissions it gave Kennel. Without one it is
+# signed ad hoc, which opens without a warning only when it arrives without
+# the quarantine mark (the one-line install). KENNEL_SIGN_IDENTITY names
+# another identity (its name or SHA-1), and "-" asks for ad hoc. Notarizing
+# is left to the release workflow.
 set -eu
 
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -119,7 +125,33 @@ cat >"$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-codesign --force --deep --sign - "$app"
+# The identity by its SHA-1, so two certificates with one name can't make
+# codesign refuse it as ambiguous.
+identity=${KENNEL_SIGN_IDENTITY-}
+if [ -z "$identity" ]; then
+    identity=$(security find-identity -v -p codesigning 2>/dev/null |
+        awk '/"Developer ID Application: / { print $2; exit }')
+    identity=${identity:--}
+fi
+if [ "$identity" = - ]; then
+    echo "Signing ad hoc: no Developer ID Application identity in the keychain"
+    codesign --force --sign - "$app"
+else
+    echo "Signing as $(security find-identity -v -p codesigning | grep -F "$identity" | sed 's/^[^"]*//' | head -n 1)"
+    # Inside out, the program and then the bundle, whose signature covers it.
+    # No --deep, which would give anything nested the bundle's options.
+    for item in "$app/Contents/MacOS/kennel-desktop" "$app"; do
+        codesign --force --timestamp --options runtime \
+            --entitlements "$desktop/packaging/macos/kennel.entitlements" \
+            --sign "$identity" "$item"
+    done
+fi
+codesign --verify --deep --strict "$app"
+if [ "$identity" != - ] && [ -z "$release" ]; then
+    # Gatekeeper's view. A build that isn't notarized is rejected here, which
+    # is expected for a local build.
+    spctl -a -vv "$app" 2>&1 || true
+fi
 
 if [ -n "$release" ]; then
     zip=$out/kennel-$version-macos-universal.zip
