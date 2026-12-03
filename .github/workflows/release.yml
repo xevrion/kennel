@@ -155,17 +155,117 @@ jobs:
             Stop-Process $server
           }
 
+  # With the signing secrets set (docs/RELEASING.md, "Signing the Mac
+  # build"), Kennel.app is signed with the Developer ID certificate under
+  # the hardened runtime, notarized and stapled before it is zipped. Without
+  # them it is signed ad hoc, as before, and the run says so with a warning.
   macos:
     runs-on: macos-15
+    # Room for a notarization request, which usually takes minutes but can
+    # wait an hour or more for a new team.
+    timeout-minutes: 240
+    env:
+      MACOS_SIGNING: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.APPLE_API_KEY_P8 != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER_ID != '' && vars.APPLE_TEAM_ID != '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Signing
+        run: |
+          if [ "$MACOS_SIGNING" = true ]; then
+            echo "Signing with the Developer ID certificate and notarizing"
+          else
+            echo "::warning::The Mac build is signed ad hoc: a macOS signing secret or the APPLE_TEAM_ID variable is missing"
+          fi
+      # A keychain of its own, with a random password nobody sees, alone in
+      # the search list so codesign finds the certificate. Deleted at the end.
+      - name: Import the Developer ID certificate
+        if: env.MACOS_SIGNING == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          keychain="$RUNNER_TEMP/kennel-signing.keychain-db"
+          p12="$RUNNER_TEMP/kennel-signing.p12"
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          (umask 077 && printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$p12")
+          security create-keychain -p "$password" "$keychain"
+          echo "MACOS_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$p12" -k "$keychain" -f pkcs12 -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          # The identity by its SHA-1, and only one of this team's.
+          found=$(security find-identity -v -p codesigning "$keychain" | grep -F '"Developer ID Application: ' | grep -F "($APPLE_TEAM_ID)\"" || true)
+          if [ "$(printf '%s\n' "$found" | grep -c .)" != 1 ]; then
+            echo "::error::expected one Developer ID Application identity of team $APPLE_TEAM_ID in MACOS_CERT_P12"
+            security find-identity -v -p codesigning "$keychain"
+            exit 1
+          fi
+          echo "Signing as $(printf '%s' "$found" | sed 's/^[^"]*//')"
+          echo "KENNEL_SIGN_IDENTITY=$(printf '%s' "$found" | awk '{print $2}')" >> "$GITHUB_ENV"
+      # build.sh signs with KENNEL_SIGN_IDENTITY when the step above set it,
+      # and ad hoc otherwise.
       - name: Build and package
         run: |
+          [ "$MACOS_SIGNING" = true ] || export KENNEL_SIGN_IDENTITY=-
           desktop/packaging/macos/build.sh --release
           # The zip holds Kennel.app and nothing beside it. Checked in the
           # zip's own listing: the installer always names the bundle
           # Kennel.app, and the Mac's disk would find kennel.app by it.
           [ "$(zipinfo -1 dist/macos/*.zip | cut -d/ -f1 | sort -u)" = Kennel.app ]
+      # Apple takes the zip; the ticket is stapled to the app, and the zip is
+      # made again from it, so the download opens without looking the ticket
+      # up online.
+      - name: Notarize
+        if: env.MACOS_SIGNING == 'true'
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          key="$RUNNER_TEMP/kennel-notary.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$APPLE_API_KEY_P8" > "$key")
+          auth=(--key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
+          zip=$(ls dist/macos/*.zip)
+          out=$(xcrun notarytool submit "$zip" "${auth[@]}" --wait --timeout 150m --output-format json) || true
+          echo "$out"
+          id=$(jq -r '.id // empty' <<< "$out" 2> /dev/null) || id=""
+          status=$(jq -r '.status // empty' <<< "$out" 2> /dev/null) || status=""
+          if [ "$status" != Accepted ]; then
+            echo "::error::notarization ended with status '${status:-none}'"
+            if [ -n "$id" ]; then
+              xcrun notarytool log "$id" "${auth[@]}" || true
+            fi
+            exit 1
+          fi
+          xcrun stapler staple dist/macos/Kennel.app
+          rm -f "$zip"
+          ditto -c -k --keepParent dist/macos/Kennel.app "$zip"
+      # What Gatekeeper sees: the Developer ID and hardened runtime, the
+      # stapled ticket, and the app accepted as notarized.
+      - name: Check the signature
+        if: env.MACOS_SIGNING == 'true'
+        run: |
+          app=dist/macos/Kennel.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          info=$(codesign -dvv "$app" 2>&1)
+          grep -q '^Authority=Developer ID Application: ' <<< "$info"
+          grep -q 'flags=0x10000(runtime)' <<< "$info"
+          xcrun stapler validate "$app"
+          # Gatekeeper may be turned off on the runner, which spctl reports
+          # as an override instead of the source; the ticket is then checked
+          # by stapler alone.
+          spctl -a -vv "$app" 2>&1 | tee "$RUNNER_TEMP/spctl.txt"
+          if grep -q 'override=security disabled' "$RUNNER_TEMP/spctl.txt"; then
+            echo "::warning::Gatekeeper is turned off on this runner, so spctl can't check Kennel.app"
+          else
+            grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/spctl.txt"
+          fi
       # The one-line install, end to end, against this zip served locally.
       - name: Try the installer
         run: |
@@ -177,13 +277,18 @@ jobs:
           [ "$(ls ~/Applications | grep -ix kennel.app)" = Kennel.app ]
           ~/Applications/Kennel.app/Contents/MacOS/kennel-desktop --version
           lipo -archs ~/Applications/Kennel.app/Contents/MacOS/kennel-desktop
-          codesign --verify --deep ~/Applications/Kennel.app
+          codesign --verify --deep --strict ~/Applications/Kennel.app
           bash site/public/uninstall.sh
           test ! -e ~/Applications/Kennel.app
       - uses: actions/upload-artifact@v4
         with:
           name: macos-universal
           path: dist/macos/*.zip
+      - name: Delete the signing keychain
+        if: always() && env.MACOS_KEYCHAIN != ''
+        run: |
+          security delete-keychain "$MACOS_KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/kennel-signing.p12" "$RUNNER_TEMP/kennel-notary.p8"
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

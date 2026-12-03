@@ -141,5 +141,40 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
    Homebrew, Scoop, winget and Nix jobs install from the files in this
    repository, so run it after steps 3 and 6 to 8 are committed and pushed.
 
+## Signing the Mac build
+
+The release workflow's `macos` job signs `Kennel.app` with a Developer ID
+Application certificate under the hardened runtime, has Apple notarize the
+zip (`xcrun notarytool submit --wait`), staples the ticket to the app and
+zips it again, then checks it with `codesign --verify --deep --strict`,
+`stapler validate` and `spctl -a -vv`. A notarization that ends in any
+status but Accepted fails the job, with Apple's log printed. It signs only
+when every secret and the variable below are set; without them the app is
+signed ad hoc, as 0.1.0 was, and the run carries a warning saying so.
+
+These are the names HatchZip's workflow uses, so the same values can be
+copied over. Add them under Settings > Secrets and variables > Actions:
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `MACOS_CERT_P12` | The Developer ID Application certificate and its private key, as a base64 `.p12` |
+| Secret | `MACOS_CERT_PASSWORD` | The `.p12` export password |
+| Secret | `APPLE_API_KEY_P8` | The App Store Connect API key, the contents of `AuthKey_<id>.p8` |
+| Secret | `APPLE_API_KEY_ID` | The API key's Key ID |
+| Secret | `APPLE_API_ISSUER_ID` | The API key's Issuer ID |
+| Variable | `APPLE_TEAM_ID` | The 10-character Team ID (`YUM7LHFL47`) |
+
+The certificate goes into a keychain the job creates with a random password
+and deletes when it ends, pass or fail; the `.p12` and `.p8` are written to
+the runner's temporary folder, readable only by the job, and removed after
+use. The identity is picked by the Team ID, so a certificate of another team
+fails the job. Run the workflow by hand on a branch once the secrets are in,
+and check that the Mac job says "Signing with the Developer ID certificate
+and notarizing" and passes "Check the signature".
+
+On a Mac, `desktop/packaging/macos/build.sh` signs with the first Developer
+ID Application identity in the keychain on its own (`KENNEL_SIGN_IDENTITY`
+names another, `-` asks for ad hoc), but doesn't notarize.
+
 `latest.json` is still to come (TODO.md, "Ready to install"); this page grows
 with it.

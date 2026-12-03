@@ -220,17 +220,28 @@ The supporting features below stand on the same engine.
 
 The repo goes public when every box here is ticked.
 
-**Signed Mac builds** (Apple Developer Program enrollment sent 2026-11-28,
-pending): today's Kennel.app is ad hoc signed, so every download and
-Homebrew install meets "Apple could not verify Kennel.app" with only Done and
-Move to Bin. Once approved:
-- [ ] The owner makes a Developer ID Application certificate and an
-      app-specific password (or an App Store Connect API key) and adds them as
-      GitHub secrets; never in the repo.
-- [ ] release.yml's macos job signs with hardened runtime, notarizes with
-      notarytool, staples, and checks with `spctl -a -vv`.
-- [ ] The site, the Homebrew cask's caveat and the README drop the "unsigned"
-      steps for macOS once a notarized build is out.
+**Signed Mac builds**: the 0.1.0 Kennel.app is ad hoc signed, so every
+download meets "Apple could not verify Kennel.app" with only Done and Move to
+Bin.
+- [x] Local builds: `build.sh` signs with the keychain's Developer ID
+      Application identity under the hardened runtime (no entitlements
+      needed; the window and its runtime-compiled Metal shaders came up
+      under it on a Mac, 2026-12-03), ad hoc without one, and
+      `KENNEL_SIGN_IDENTITY` overrides it.
+- [x] release.yml's macos job imports the certificate into a keychain of its
+      own, signs, notarizes the zip with notarytool, staples the app, zips it
+      again and checks it with `stapler validate` and `spctl -a -vv`, when
+      its secrets are set; without them it signs ad hoc with a warning.
+- [ ] The owner adds the secrets and variable in docs/RELEASING.md ("Signing
+      the Mac build") to github.com/xevrion/kennel, and a dry run of the
+      release workflow comes back notarized.
+- [ ] Once a notarized release is out: the site's download copy
+      (`site/components/download/download.tsx`, "Not signed yet" and "how to
+      open it" for macOS, and `site/components/hero/cta.tsx`), the README's
+      "Unsigned builds" for macOS, and the Homebrew cask's quarantine
+      postflight and caveat (`desktop/packaging/homebrew/`) go.
+- [ ] Try a Developer ID build's shell and agent tabs, notifications and
+      the tray by hand under the hardened runtime, on a real install.
 
 **Search engines** (getkennel.dev is verified in Google Search Console as a
 Domain property, TXT record, and in Bing Webmaster Tools, CNAME
