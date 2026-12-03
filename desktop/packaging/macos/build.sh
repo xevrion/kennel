@@ -134,7 +134,11 @@ if [ -z "$identity" ]; then
     identity=${identity:--}
 fi
 if [ "$identity" = - ]; then
-    echo "Signing ad hoc: no Developer ID Application identity in the keychain"
+    if [ -z "${KENNEL_SIGN_IDENTITY-}" ]; then
+        echo "Signing ad hoc: no Developer ID Application identity in the keychain"
+    else
+        echo "Signing ad hoc"
+    fi
     codesign --force --sign - "$app"
 else
     echo "Signing as $(security find-identity -v -p codesigning | grep -F "$identity" | sed 's/^[^"]*//' | head -n 1)"
