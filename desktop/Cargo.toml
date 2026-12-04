@@ -33,7 +33,7 @@ libc = "0.2"
 # Decodes the bundled tray icons. Already in the tree through GPUI.
 png = "0.18"
 portable-pty = "0.9"
-resvg = { version = "0.46", default-features = false }
+resvg = { version = "0.49", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Which characters are emoji, so a tab's request may hold ❤️ or 👩‍💻 but
