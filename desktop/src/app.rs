@@ -16,6 +16,7 @@ use kennel::folders::{
 };
 use kennel::launch::{self, Hold, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
+use kennel::program_status::Said;
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
 use kennel::sets::{self, Set};
@@ -222,6 +223,9 @@ pub struct Tab {
     // Where its activity was read when the program doesn't report it (a
     // bell, a notification, its output), for the status tooltip.
     pub source: Option<Source>,
+    // Why the program waits on you, when it said (OSC 7501's kind and msg):
+    // the status tooltip gives it.
+    pub said: Option<Said>,
     pub unseen: bool,
     // When its activity last changed: how long it has been waiting on you,
     // or since it finished.
@@ -323,6 +327,7 @@ impl Tab {
             status: Status::Sleeping,
             activity: Activity::Idle,
             source: None,
+            said: None,
             unseen: false,
             changed: Instant::now(),
             quiet_since: Instant::now(),
@@ -469,6 +474,7 @@ impl Tab {
         self.slept = None;
         self.activity = Activity::Idle;
         self.source = None;
+        self.said = None;
         self.asked = None;
         self.discovery = None;
         self.recheck = None;

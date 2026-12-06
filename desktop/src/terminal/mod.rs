@@ -11,6 +11,7 @@ mod layout;
 mod metrics;
 mod mouse;
 mod palette;
+mod resume;
 mod running;
 mod still;
 
@@ -37,6 +38,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
+use kennel::program_status::Said;
+use kennel::resume::Record;
 use kennel::signs::{Listen, Reader, Source, Told};
 use kennel::term::{Activity, Colors, Ended, Found, Link, ProgramCopy, Screen};
 use kennel::watch::{self, Watch, Watching};
@@ -173,6 +176,13 @@ pub enum TerminalEvent {
     // The terminal's modes were put back (reset_terminal), which may change
     // nothing on screen, so the window says it was done.
     Reset,
+    // Why the program waits on you, as it said (OSC 7501's kind and msg),
+    // each time that changed; None once it says nothing.
+    Said(Option<Said>),
+    // The command the tab's programs reported to resume themselves (OSC
+    // 7577, resume.rs): the record to keep with the tab, or None when there
+    // is none left.
+    Resume(Option<Record>),
 }
 
 // What a paste sends, from what the clipboard holds.
@@ -373,6 +383,8 @@ pub struct TerminalView {
     // and the look again a turn needs once its output may have stopped
     // (see watch_quiet).
     status: Reader,
+    // What the programs in a shell tab reported to resume them (resume.rs).
+    resuming: resume::Resuming,
     quiet: Option<Task<()>>,
     // When the child last printed anything. An agent at work keeps drawing
     // its spinner, so output is a sign of life even without a status report.
@@ -531,6 +543,10 @@ impl TerminalView {
             }
         });
         let changes = cx.observe_self(|this, _| this.reading.changed());
+        let mut status = Reader::new(listen);
+        if let Some(token) = pty.token() {
+            status.set_token(token);
+        }
         TerminalView {
             screen,
             pty,
@@ -542,7 +558,8 @@ impl TerminalView {
             unsent: Unsent::Nothing,
             own: Activity::Idle,
             typeahead: None,
-            status: Reader::new(listen),
+            status,
+            resuming: resume::Resuming::default(),
             quiet: None,
             last_output: Instant::now(),
             news_below: false,
@@ -1046,6 +1063,7 @@ impl TerminalView {
             match event {
                 PtyEvent::Output(bytes) => self.output(&bytes, cx),
                 PtyEvent::Exited(code) => {
+                    self.resume_over();
                     let last_lines = self.screen.last_lines(8);
                     cx.emit(TerminalEvent::Exited { code, last_lines });
                 }
@@ -1097,6 +1115,7 @@ impl TerminalView {
         self.read_running(now, cx);
         let told = self.status.output(bytes, bells, now);
         self.heard(told, cx);
+        self.read_resumes(cx);
         if let Some(copy) = self.screen.take_copy() {
             cx.emit(TerminalEvent::Copy(copy));
         }
@@ -1174,6 +1193,9 @@ impl TerminalView {
         }
         if let Some(asks) = self.status.take_asks() {
             cx.emit(TerminalEvent::Asks(asks));
+        }
+        if let Some(said) = self.status.take_said() {
+            cx.emit(TerminalEvent::Said(said));
         }
     }
 

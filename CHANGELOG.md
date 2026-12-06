@@ -8,6 +8,15 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Added
 
+- A program in a shell tab can tell Kennel how to bring it back (OSC 7577, the Program Resume
+  Protocol): Kennel gives each tab a secret token to sign the report
+  with, keeps the command with the tab, and starts it again once the next time it starts that
+  tab, in the folder the program named, then gives you your shell. Only Neovim, Vim, Helix,
+  lazygit, htop, btop, pi, opencode, crush, Gemini, Codex and Claude start this way. Settings ›
+  Terminal › “Bring back programs that say how to resume” turns it off. Not on Windows yet.
+- A tab whose program says why it waits on you (OSC 7501), such as Claude Code asking for
+  permission, says it in its status tooltip: “Waiting for permission: Approve edit to main.rs”.
+
 - A Mac build made with `desktop/packaging/macos/build.sh` is signed with the Developer ID
   certificate in your keychain, if it has one, under the hardened runtime, so macOS keeps
   the permissions it gave Kennel when you build it again. Without one it is signed ad hoc,

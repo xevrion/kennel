@@ -87,6 +87,8 @@ impl Workspace {
             self.screen_to_hold(index)
         };
         self.drop_screen(index, cx);
+        // A shell tab whose program said how to resume it starts as that.
+        self.resume_program(index, &mut starting, cx);
         self.mark_tab(index, &mut starting.launch);
         self.add_usage_bridge(index, &mut starting.launch);
         self.take_task(index, &mut starting, cx);
@@ -272,6 +274,7 @@ impl Workspace {
         let colors = theme::tokens(cx).terminal.query;
         let look = self.term_look();
         let listen = Listen::of(&self.kennel.tabs[index].spec);
+        let resumes = self.keeps_resumes(self.kennel.tabs[index].spec.is_shell());
         let grid = self.kennel.start_grid(index);
         let spawned = TerminalView::spawn(launch, listen, grid, colors, look, cx);
         let links = self.link_context(index, &launch.cwd);
@@ -293,6 +296,7 @@ impl Workspace {
                     view.set_links(links);
                     view.set_indents(claude);
                     view.set_image_key(image_key);
+                    view.set_resumes(resumes);
                 });
                 let id = tab.id;
                 // Not tied to the window: a tab goes on with it closed, and
@@ -467,6 +471,12 @@ impl Workspace {
                 self.toast(text, false, cx);
             }
             TerminalEvent::Reset => self.done("Reset the terminal".into(), cx),
+            TerminalEvent::Said(said) => {
+                if let Some(tab) = self.kennel.by_id_mut(id) {
+                    tab.said = said.clone();
+                }
+            }
+            TerminalEvent::Resume(record) => self.resume_told(id, record.clone(), cx),
         }
         // A task held back from the command line goes in at the first
         // status the agent reports itself (TerminalEvent::own_report).

@@ -7,6 +7,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{self, Agent, Program};
+use kennel::program_status::Said;
 use kennel::provider::Provider;
 use kennel::signs::Source;
 use kennel::state::TabSpec;
@@ -62,7 +63,12 @@ impl Shape {
     // The status tooltip: what it is, and for an agent that doesn't report
     // it, where kennel read it ("Waiting on you, from its bell").
     pub fn explain(tab: &Tab) -> String {
-        explained(&Shape::describe(tab), Shape::of(tab), tab.source)
+        explained(
+            &Shape::describe(tab),
+            Shape::of(tab),
+            tab.source,
+            tab.said.as_ref(),
+        )
     }
 
     pub fn label(self) -> &'static str {
@@ -91,10 +97,14 @@ fn described(status: &Status, shape: Shape) -> String {
 }
 
 // Only working and waiting are read from signs; a tab that went quiet is
-// running like any other.
-fn explained(label: &str, shape: Shape, source: Option<Source>) -> String {
-    match (shape, source) {
-        (Shape::Working | Shape::Waiting, Some(source)) => format!("{label}, {}", source.said()),
+// running like any other. A program that waits on you and said why (OSC
+// 7501) is as it said: "Waiting for permission: Approve edit to main.rs".
+fn explained(label: &str, shape: Shape, source: Option<Source>, said: Option<&Said>) -> String {
+    match (shape, source, said) {
+        (Shape::Waiting, _, Some(said)) => said.words(),
+        (Shape::Working | Shape::Waiting, Some(source), _) => {
+            format!("{label}, {}", source.said())
+        }
         _ => label.to_string(),
     }
 }
@@ -478,7 +488,7 @@ mod tests {
 
     #[test]
     fn the_status_tooltip_says_where_a_status_not_reported_came_from() {
-        let say = |shape: Shape, source| explained(shape.label(), shape, source);
+        let say = |shape: Shape, source| explained(shape.label(), shape, source, None);
         assert_eq!(
             say(Shape::Waiting, Some(Source::Bell)),
             "Waiting on you, from its bell"
@@ -495,5 +505,28 @@ mod tests {
         assert_eq!(say(Shape::Working, None), "Working");
         assert_eq!(say(Shape::Running, Some(Source::Output)), "Running");
         assert_eq!(say(Shape::Sleeping, Some(Source::Bell)), "Asleep");
+    }
+
+    #[test]
+    fn a_program_that_said_why_it_waits_has_its_words_in_the_tooltip() {
+        use kennel::program_status::{Kind, Said};
+        let said = Said {
+            kind: Some(Kind::Permission),
+            msg: Some("Approve edit to main.rs".into()),
+        };
+        let say = |shape: Shape, source, said: Option<&Said>| {
+            explained(shape.label(), shape, source, said)
+        };
+        assert_eq!(
+            say(Shape::Waiting, None, Some(&said)),
+            "Waiting for permission: Approve edit to main.rs"
+        );
+        // Nothing else is waiting for it, and what came from a bell stays.
+        assert_eq!(say(Shape::Working, None, Some(&said)), "Working");
+        assert_eq!(say(Shape::Sleeping, None, Some(&said)), "Asleep");
+        assert_eq!(
+            say(Shape::Waiting, Some(Source::Bell), None),
+            "Waiting on you, from its bell"
+        );
     }
 }

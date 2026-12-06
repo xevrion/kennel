@@ -67,6 +67,7 @@ mod picker;
 mod pins;
 mod ports;
 mod program_copy;
+mod program_resume;
 mod prompts;
 pub mod quicklook;
 mod race;

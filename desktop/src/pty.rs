@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use kennel::launch::{self, Launch};
+use kennel::resume::{self, Token};
 use portable_pty::{ChildKiller, MasterPty, PtySize, native_pty_system};
 
 use crate::platform::process;
@@ -27,6 +28,10 @@ pub struct Pty {
     killer: Box<dyn ChildKiller + Send + Sync>,
     exited: Arc<AtomicBool>,
     pid: Option<u32>,
+    // The OSC7577_TOKEN the first process was started with, which proves a
+    // report to resume it came from a program and not from printed text
+    // (kennel::resume). Only here and in the status reader, never stored.
+    token: Option<Token>,
     // Ends what the program started when the tab stops or sleeps, where
     // the terminal closing wouldn't (Windows). Last, so it goes after the
     // terminal has closed.
@@ -44,6 +49,15 @@ impl Pty {
         // platform hands over the full path of `claude.cmd` instead, found
         // on the PATH the tab will see.
         let mut command = launch.command();
+        // Each tab has a token of its own, new at every start, set last so
+        // neither kennel's environment nor a folder's can name another. A
+        // system with no random source gives the tab none, which tells its
+        // programs that nothing is listening.
+        let token = Token::generate();
+        match &token {
+            Some(token) => command.env(resume::TOKEN_VAR, token.as_str()),
+            None => command.env_remove(resume::TOKEN_VAR),
+        }
         let program = process::program_path(&launch.program, &launch.env);
         if let Some(program) = &program {
             command.get_argv_mut()[0] = program.clone().into_os_string();
@@ -99,9 +113,15 @@ impl Pty {
             killer,
             exited,
             pid,
+            token,
             _tree: tree,
         };
         Ok((pty, received))
+    }
+
+    // The token the first process was given, for the status reader.
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_ref().map(Token::as_str)
     }
 
     // The child's pid, for measuring it. None once it is reaped, when the
@@ -287,6 +307,66 @@ read -r answer
         assert!(tab.text.contains("allow?"));
         tab.typed("y");
         assert_eq!(tab.heard[3..], [(Activity::Idle, None)]);
+    }
+
+    // The token a tab's first process finds in its environment is the one
+    // the status reader checks reports against: a stand-in program signs a
+    // report to resume itself the way the spec's wrapper does, with only
+    // shell tools, and the reader hears it. A token a folder's environment
+    // names, or kennel's own, is not the tab's.
+    #[test]
+    fn a_program_in_the_tab_can_report_how_to_resume_with_the_tabs_token() {
+        if !process::RUNS_SCRIPTS {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let script = tmp.path().join("program");
+        fs::write(
+            &script,
+            r#"#!/bin/sh
+args=$(for a in nvim -S /s/1.vim; do printf '%s' "$a" | base64 | tr -d '\n'; echo; done | paste -sd, -)
+body=$(printf 'pid=%s:time=%s:argv=%s' "$$" "$(date +%s)" "$args")
+mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64)
+printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
+printf 'reported\n'
+read -r line
+"#,
+        )
+        .unwrap();
+        process::make_executable(&script);
+        let launch = Launch {
+            program: script.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            cwd: tmp.path().to_path_buf(),
+            env: vec![(resume::TOKEN_VAR.into(), "a-folders-own-token".into())],
+        };
+        let (pty, events) = Pty::spawn(&launch, GridSize::default()).unwrap();
+        let (other, _) = Pty::spawn(&launch, GridSize::default()).unwrap();
+        let token = pty.token().unwrap().to_string();
+        assert_ne!(token, other.token().unwrap());
+        assert_ne!(token, "a-folders-own-token");
+        let mut status = Reader::new(Listen::Notices);
+        status.set_token(&token);
+        let first = pty.pid().unwrap();
+        let mut tab = Tab {
+            pty,
+            events,
+            screen: Screen::new(80, 24),
+            status,
+            text: String::new(),
+            heard: Vec::new(),
+        };
+        tab.read_until(|tab| tab.text.contains("reported"));
+        let Some(resume::Verdict::Set { pid, record }) = tab.status.take_resumes().pop() else {
+            panic!("the program's report was not heard: {}", tab.text);
+        };
+        assert_eq!(pid, first);
+        assert_eq!(record.argv, ["nvim", "-S", "/s/1.vim"]);
+        // Another tab's token hears nothing of it.
+        let mut stranger = Reader::new(Listen::Notices);
+        stranger.set_token(other.token().unwrap());
+        stranger.output(tab.text.as_bytes(), 0, Instant::now());
+        assert!(stranger.take_resumes().is_empty());
     }
 
     // Sleeping a tab drops its terminal and waking it starts the program

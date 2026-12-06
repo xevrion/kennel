@@ -232,6 +232,7 @@ enum Setting {
     Editor,
     PlainClick,
     ProgramCopy,
+    ResumePrograms,
     OptionAsMeta,
     PickUp,
     Elsewhere,
@@ -387,6 +388,14 @@ const ENTRIES: &[Entry] = &[
         description: "What Vim, tmux or Codex copy lands on the clipboard, over SSH too. They can't read it.",
         more: "Also over SSH. They can't read it.",
         keywords: "terminal clipboard copy yank osc 52 ssh vim nvim tmux paste",
+    },
+    Entry {
+        setting: Setting::ResumePrograms,
+        section: Section::Terminal,
+        label: "Bring back programs that say how to resume",
+        description: "A shell tab starts Neovim, Helix and the like again where they left off",
+        more: "Only programs kennel trusts start. The command is kept in tabs.json.",
+        keywords: "terminal resume restore restart relaunch program shell nvim vim hx lazygit htop btop session osc 7577 reopen",
     },
     Entry {
         setting: Setting::DarkThemes,
@@ -1661,6 +1670,7 @@ impl Workspace {
                 cx.set_global(crate::terminal::PlainClick(self.prefs.plain_click));
             }
             "program-copy" => self.prefs.program_copy = !self.prefs.program_copy,
+            "resume-programs" => return self.set_resume_programs(!self.prefs.resume_programs, cx),
             "undo" => {
                 self.prefs.undo = !self.prefs.undo;
                 self.sync_keeping(cx);
@@ -2614,6 +2624,10 @@ impl Workspace {
             Setting::ProgramCopy => {
                 let on = self.prefs.program_copy;
                 knob(self, "program-copy", on)
+            }
+            Setting::ResumePrograms => {
+                let on = self.prefs.resume_programs;
+                knob(self, "resume-programs", on)
             }
             Setting::OptionAsMeta => {
                 let now = self.prefs.option_as_meta;
@@ -4703,6 +4717,7 @@ mod tests {
                 Setting::PlainClick,
                 Setting::Editor,
                 Setting::ProgramCopy,
+                Setting::ResumePrograms,
             ]
         );
         assert!(section.iter().all(|e| e.matches("terminal")));

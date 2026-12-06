@@ -560,6 +560,11 @@ pub struct Prefs {
     // Whether a program in a tab may put text on the clipboard (OSC 52), as
     // vim's "+y does over ssh (ui/program_copy.rs). Never read back.
     pub program_copy: bool,
+    // Whether a program in a shell tab that reports how to resume it (OSC
+    // 7577) is started again when kennel starts that tab: kept with the tab
+    // while it runs, started once after, and only if it is one of the
+    // programs kennel trusts (kennel::resume::TRUSTED). Off keeps nothing.
+    pub resume_programs: bool,
     // Only a Mac has the setting. Left out of the file while off, so the
     // file elsewhere stays as it was.
     #[serde(
@@ -741,6 +746,7 @@ impl Default for Prefs {
             editor: String::new(),
             plain_click: true,
             program_copy: true,
+            resume_programs: true,
             option_as_meta: OptionAsMeta::Off,
             pick_up: true,
             elsewhere: true,
@@ -1129,6 +1135,12 @@ mod tests {
         assert_eq!(load(tmp.path()).0.editor, "");
         assert!(load(tmp.path()).0.plain_click);
         assert!(load(tmp.path()).0.program_copy);
+        // A file from before programs could say how to resume brings them
+        // back, as a new one does.
+        assert!(load(tmp.path()).0.resume_programs);
+        fs::write(tmp.path().join(FILE), r#"{"resume_programs": false}"#).unwrap();
+        assert!(!load(tmp.path()).0.resume_programs);
+        fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
         // Nor offers yesterday's sessions before it knows when it last ran.
         assert!(load(tmp.path()).0.pick_up);
         // The sessions running elsewhere show, in an open group.

@@ -48,7 +48,10 @@ users already. In it:
   name of the file that holds its last screen, for a Claude or Codex tab the path of the
   account folder its session last ran under (`~/.claude`, or where `CLAUDE_CONFIG_DIR` or
   `CODEX_HOME` pointed), and for a forked tab whose fork Claude hasn't
-  written yet, the id of the session it was forked from; the pane it is in while the window
+  written yet, the id of the session it was forked from; for a shell tab, the command a
+  program in it reported to resume itself (OSC 7577, below), which holds the program's
+  arguments and folder as it sent them, so a file's name or a session id in it is stored;
+  the pane it is in while the window
   is split, and the split's layout (each column's share of the width, where its two panes
   divide, and which pane had the keys); once you make a second workspace, each workspace's
   name, its own layout, which one each tab and top folder is in, and which one was on screen;
@@ -391,6 +394,24 @@ belong to Claude and Codex.
   up to 1 MB, and keeps no copy of it; the toast says only its size and the tab. A program
   can never read your clipboard through Kennel. Settings › Terminal › “Let programs copy to the
   clipboard” turns this off, and then the text is dropped as it arrives.
+- **How a program in a shell tab says to resume it** (OSC 7577), such as Neovim naming the
+  session file it just saved. Each tab's first process gets a random token in
+  `OSC7577_TOKEN`, new at every start and never stored or logged, which a program signs its
+  report with, so text that is only printed in a tab (a file with `cat`, a remote host over
+  ssh) cannot make one. Kennel keeps the command (its arguments as the program sent them,
+  and its folder if it sent one) in `tabs.json`, for the program that sits nearest the
+  tab's own shell, until that program quits (a short moment after), says it need not be
+  resumed, or you close the tab. The next time Kennel starts that tab it runs the command
+  once, if the program is one it trusts (Neovim, Vim, Helix, lazygit, htop, btop, pi, opencode,
+  crush, Gemini, Codex or Claude; never ssh, a shell or sudo), and forgets it, so a failed
+  or crashing resume is never run again. Kennel asks the system for your processes to check
+  that the program that reported is yours and runs in that tab, and to see when it quits. Settings ›
+  Terminal › “Bring back programs that say how to resume” turns this off, and then nothing
+  is kept, and what was kept is deleted. As root Kennel keeps and runs nothing.
+- **Why a program in a tab waits on you** (OSC 7501's `kind` and `msg`): the one line a program
+  sends when it asks for permission or an answer, shown in that tab's status tooltip while it
+  waits. Anything that hides or reorders text is taken out of it first. It is kept in memory
+  only, and never stored or sent anywhere.
 - **How much memory and CPU Kennel and its tabs use**, as the system reports them for your own
   processes, for the memory on each tab and Settings › About › Footprint. The readings stay in
   memory and are never stored. “Copy as Markdown” puts them on your clipboard only when you
