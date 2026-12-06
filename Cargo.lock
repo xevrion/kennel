@@ -3477,7 +3477,7 @@ dependencies = [
 
 [[package]]
 name = "kennel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "alacritty_terminal",
  "crossterm",
@@ -3502,7 +3502,7 @@ dependencies = [
 
 [[package]]
 name = "kennel-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "accesskit_consumer",
  "alacritty_terminal",

@@ -5,7 +5,7 @@
 # in CONTRIBUTING.md.
 
 pkgname=kennel-bin
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Named tabs for your Claude Code, Codex and shell sessions, restored after every restart"
 arch=('x86_64')

@@ -83,6 +83,12 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.0" date="2026-12-06">
+      <description>
+        <p>Programs in a shell tab can tell kennel how to resume them, and kennel starts them again
+          with the tab. Plus many fixes and polish since 0.1.0; the changelog lists them.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-28">
       <description>
         <p>The first public release of the kennel desktop app: every coding agent in one window,

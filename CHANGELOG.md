@@ -6,6 +6,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-06
+
 ### Added
 
 - A program in a shell tab can tell Kennel how to bring it back (OSC 7577, the Program Resume

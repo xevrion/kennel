@@ -1,6 +1,6 @@
 pkgbase = kennel-bin
 	pkgdesc = Named tabs for your Claude Code, Codex and shell sessions, restored after every restart
-	pkgver = 0.1.0
+	pkgver = 0.2.0
 	pkgrel = 1
 	url = https://github.com/xevrion/kennel
 	arch = x86_64
@@ -31,7 +31,7 @@ pkgbase = kennel-bin
 	conflicts = kennel
 	options = !strip
 	options = !debug
-	source_x86_64 = https://github.com/xevrion/kennel/releases/download/v0.1.0/kennel-desktop-0.1.0-linux-x86_64.tar.xz
+	source_x86_64 = https://github.com/xevrion/kennel/releases/download/v0.2.0/kennel-desktop-0.2.0-linux-x86_64.tar.xz
 	sha256sums_x86_64 = 7ea3a385338b73d4155b7e873e3232fc9723bb10187ac3cb1e296445713de1b3
 
 pkgname = kennel-bin
