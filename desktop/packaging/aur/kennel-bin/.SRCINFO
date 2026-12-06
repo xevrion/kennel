@@ -16,6 +16,7 @@ pkgbase = kennel-bin
 	license = Unlicense
 	license = Zlib
 	license = OFL-1.1
+	license = FSL-1.1-MIT
 	depends = gcc-libs
 	depends = glibc
 	depends = hicolor-icon-theme
