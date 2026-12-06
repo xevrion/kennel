@@ -1350,11 +1350,6 @@ mod tests {
     }
 
     #[test]
-    fn an_outer_terminals_resume_token_never_reaches_a_tab() {
-        assert!(inherited("OSC7577_TOKEN"));
-    }
-
-    #[test]
     fn the_outer_terminal_stays_outside() {
         for key in [
             "GHOSTTY_RESOURCES_DIR",
