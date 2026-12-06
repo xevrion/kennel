@@ -1590,9 +1590,9 @@ mod tests {
     fn a_cut_off_name_shows_whole_with_its_folder() {
         let home = std::path::Path::new("/home/me");
         let name = "Internship season 2026 status and every deadline";
-        let (text, note) = name_tip(name, &home.join("Coding/kennel"), home);
+        let (text, note) = name_tip(name, &crate::under(home, "Coding/kennel"), home);
         assert_eq!(text, name);
-        assert_eq!(note, "~/Coding/kennel");
+        assert_eq!(note, crate::shown("~/Coding/kennel"));
         let (_, note) = name_tip("x", std::path::Path::new("/srv/api"), home);
         assert_eq!(note, "/srv/api");
         // Only a name likely cut short gets it.
