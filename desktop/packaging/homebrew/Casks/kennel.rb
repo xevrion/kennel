@@ -1,6 +1,6 @@
 cask "kennel" do
-  version "0.1.0"
-  sha256 "b7843dfcc2845096562b3518bf1f32118349aede01432930ada0b4f74595630e"
+  version "0.2.0"
+  sha256 "7dd5c771473eec87b0142c2a82962b8e6441ed21e695842858046a6440b4c5ae"
 
   url "https://github.com/xevrion/kennel/releases/download/v#{version}/kennel-#{version}-macos-universal.zip"
   name "Kennel"

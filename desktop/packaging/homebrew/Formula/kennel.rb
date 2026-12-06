@@ -1,8 +1,8 @@
 class Kennel < Formula
   desc "Named tabs for your Claude Code, Codex and shell sessions"
   homepage "https://getkennel.dev/"
-  url "https://github.com/xevrion/kennel/releases/download/v0.1.0/kennel-desktop-0.1.0-linux-x86_64.tar.xz"
-  sha256 "7ea3a385338b73d4155b7e873e3232fc9723bb10187ac3cb1e296445713de1b3"
+  url "https://github.com/xevrion/kennel/releases/download/v0.2.0/kennel-desktop-0.2.0-linux-x86_64.tar.xz"
+  sha256 "2f8f6f1ff76eb07ae6f04f09b690b1c6d56715ad5a5724377dc87a17217e5c50"
   # The binary also carries the Rust crates and the emoji font listed in
   # THIRD_PARTY_LICENSES.md; this is scripts/licenses.sh --spdx.
   license all_of: [
