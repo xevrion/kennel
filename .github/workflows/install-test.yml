@@ -156,10 +156,13 @@ jobs:
           # One bundle, under the new name. With live on this passes only
           # once the tap has the cask that installs Kennel.app.
           [ "$(ls "$apps" | grep -ix kennel.app)" = Kennel.app ]
-          if xattr -p com.apple.quarantine "$apps/Kennel.app" 2>/dev/null; then
-            echo "Kennel.app still carries the quarantine mark"; exit 1
-          fi
-          codesign --verify --deep "$apps/Kennel.app"
+          # The app is Developer ID signed and notarized, so Gatekeeper takes
+          # it with the quarantine mark still on; the cask doesn't strip it.
+          codesign --verify --deep --strict "$apps/Kennel.app"
+          spctl -a -vv "$apps/Kennel.app" 2>&1 | tee spctl.txt
+          grep -q 'accepted' spctl.txt
+          grep -q 'source=Notarized Developer ID' spctl.txt
+          xcrun stapler validate "$apps/Kennel.app"
           brew uninstall --cask kennel
           test ! -e "$apps/Kennel.app"
           test ! -e "$(brew --prefix)/bin/kennel-desktop"
