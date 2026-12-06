@@ -232,10 +232,11 @@ Bin.
       own, signs, notarizes the zip with notarytool, staples the app, zips it
       again and checks it with `stapler validate` and `spctl -a -vv`, when
       its secrets are set; without them it signs ad hoc with a warning.
-- [ ] The owner adds the secrets and variable in docs/RELEASING.md ("Signing
+- [x] The owner adds the secrets and variable in docs/RELEASING.md ("Signing
       the Mac build") to github.com/xevrion/kennel, and a dry run of the
-      release workflow comes back notarized.
-- [ ] Once a notarized release is out: the site's download copy
+      release workflow comes back notarized (run 47674284528, 2026-12-06;
+      0.2.0 is the first notarized release).
+- [x] Once a notarized release is out: the site's download copy
       (`site/components/download/download.tsx`, "Not signed yet" and "how to
       open it" for macOS, and `site/components/hero/cta.tsx`), the README's
       "Unsigned builds" for macOS, and the Homebrew cask's quarantine
@@ -361,7 +362,9 @@ checked 2026-10-20)
 - [ ] winget: the manifests are submitted (microsoft/winget-pkgs#491908, `Xevrion.Kennel`);
       the owner signs Microsoft's CLA on it. Once merged, add `winget install --id
       Xevrion.Kennel -e` back to the README, the site's Windows tab and llms.txt, and run
-      install-test with `live: true`.
+      install-test with `live: true`. That PR is 0.1.0 (validated, waiting on a
+      reviewer as of 2026-12-06); once it's merged, submit
+      `desktop/packaging/winget/manifests/x/Xevrion/Kennel/0.2.0` as a version update.
 - [ ] AUR: submit kennel-bin once the owner has an AUR account with this machine's key.
 - [ ] Check on a real PC whether Scoop's Start menu entry, which has no AppUserModelID,
       shows notifications with Kennel's icon, and whether SmartScreen shows. Later: mise.
