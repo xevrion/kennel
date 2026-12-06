@@ -66,14 +66,16 @@ done
 "$root/scripts/licenses.sh" --check ||
     die "commit the regenerated THIRD_PARTY_LICENSES.md and THIRD_PARTY_NOTICES.txt first"
 # Every license the binary is shipped under, as SPDX. The .deb and .rpm take
-# it from here; the PKGBUILDs carry it as a list, which has to match.
+# it from here; the PKGBUILDs carry it as a list, which has to match. namcap
+# rejects FSL-1.1-MIT as an SPDX id, so the lists spell it LicenseRef-FSL-1.1-MIT.
 license=$("$root/scripts/licenses.sh" --spdx)
+aur_license=${license//FSL-1.1-MIT/LicenseRef-FSL-1.1-MIT}
 for pkg in kennel-bin kennel-git; do
     # shellcheck disable=SC2016 # expanded by the inner bash
     listed=$(bash -c 'source "$1" && printf "%s AND " "${license[@]}"' _ \
         "$packaging/aur/$pkg/PKGBUILD")
-    [ "${listed% AND }" = "$license" ] ||
-        die "aur/$pkg/PKGBUILD license=() should list $license"
+    [ "${listed% AND }" = "$aur_license" ] ||
+        die "aur/$pkg/PKGBUILD license=() should list $aur_license"
 done
 
 # One build for every package.
