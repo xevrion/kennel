@@ -1,5 +1,5 @@
 {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Named tabs for your Claude Code, Codex and shell sessions, restored after every restart",
     "homepage": "https://github.com/xevrion/kennel",
     "license": {
@@ -12,8 +12,8 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/xevrion/kennel/releases/download/v0.1.0/kennel-0.1.0-windows-x86_64.zip",
-            "hash": "683f1eb1407a3659923ea9af943f43e2b2ed2d377f3bf866bf7641dbfcb6be63"
+            "url": "https://github.com/xevrion/kennel/releases/download/v0.2.0/kennel-0.2.0-windows-x86_64.zip",
+            "hash": "290a0a08f069e3877f8378892b293942cece6ada1629fbb771348af41a49862a"
         }
     },
     "bin": "kennel-desktop.exe",
