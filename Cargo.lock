@@ -3483,6 +3483,7 @@ dependencies = [
  "crossterm",
  "dunce",
  "flate2",
+ "getrandom 0.3.4",
  "ignore",
  "libc",
  "memchr",

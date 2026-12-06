@@ -55,6 +55,19 @@ pub fn file_name(text: &str) -> String {
 // none to open.
 pub fn hide_console(_: &mut Command) {}
 
+// A path as a report from a program writes it (resume.rs): it starts at
+// the root.
+pub fn absolute_text(text: &str) -> bool {
+    super::posix_absolute(text)
+}
+
+// Whether kennel runs as root, whose tabs a resumed program would give
+// root's rights.
+pub fn elevated() -> bool {
+    // SAFETY: geteuid only returns a number.
+    unsafe { libc::geteuid() == 0 }
+}
+
 pub fn run_then_shell(
     shell: &str,
     shell_args: &[String],

@@ -11,6 +11,8 @@ use alacritty_terminal::term::search::{RegexIter, RegexSearch};
 use alacritty_terminal::term::{ClipboardType, Config, Osc52, RenderableContent, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, NamedColor, Processor};
 
+use crate::program_status::{self, Said};
+use crate::resume::{self, Reports, Verdict};
 use crate::search::{self, Hit};
 use crate::text::{FirstLine, clean_copy};
 
@@ -1027,34 +1029,46 @@ pub enum Ended {
 // agent, and sends "state=clear:id=X" when that one is gone. Only reports
 // that have their terminator are read; the rest waits in ActivityScan's
 // carry.
-fn reports(bytes: &[u8]) -> Vec<(String, String)> {
-    bodies(bytes, b"\x1b]7501;")
+fn reports(bytes: &[u8]) -> Vec<program_status::Status> {
+    sequences(bytes, b"\x1b]7501;")
         .into_iter()
-        .map(|body| {
-            let field = |key: &str| {
-                body.split(':')
-                    .find_map(|f| f.strip_prefix(key))
-                    .unwrap_or_default()
-                    .to_string()
-            };
-            (field("state="), field("id="))
-        })
+        .filter_map(|(body, length)| program_status::read(&body, length))
         .collect()
 }
 
 // What follows `start` up to its terminator, BEL or ST, in each OSC sequence
 // that has one.
 fn bodies(bytes: &[u8], start: &[u8]) -> Vec<String> {
+    sequences(bytes, start)
+        .into_iter()
+        .map(|(body, _)| body)
+        .collect()
+}
+
+// The same with how long each sequence is as a whole, from its ESC to its
+// terminator, which the status and resume protocols limit. An ESC that
+// isn't the start of ST ends a sequence unfinished, as in any terminal, so
+// one that was cut off doesn't take the next report in with it.
+fn sequences(bytes: &[u8], start: &[u8]) -> Vec<(String, usize)> {
     let mut found = Vec::new();
     let mut rest = bytes;
     while let Some(i) = find(rest, start) {
         rest = &rest[i + start.len()..];
-        let bel = rest.iter().position(|&b| b == 0x07);
-        let st = find(rest, b"\x1b\\");
-        let Some(end) = bel.into_iter().chain(st).min() else {
+        let Some(end) = rest.iter().position(|&b| b == 0x07 || b == 0x1b) else {
             break;
         };
-        found.push(String::from_utf8_lossy(&rest[..end]).into_owned());
+        let ender = match (rest[end], rest.get(end + 1)) {
+            (0x07, _) => 1,
+            (_, Some(b'\\')) => 2,
+            // The start of ST, or of something else, still to come.
+            (_, None) => break,
+            _ => {
+                rest = &rest[end..];
+                continue;
+            }
+        };
+        let body = String::from_utf8_lossy(&rest[..end]).into_owned();
+        found.push((body, start.len() + end + ender));
         rest = &rest[end..];
     }
     found
@@ -1202,10 +1216,11 @@ fn ends_url(c: char) -> bool {
     c.is_whitespace() || c.is_control() || "<>\"'`│".contains(c)
 }
 
-// The longest unfinished sequence carried over: a status report is short,
-// a notification's title and body may run to a few lines. Anything longer
-// is neither.
-const CARRY_MAX: usize = 1024;
+// The longest unfinished sequence carried over: the longest report the
+// status and resume protocols allow (4096 bytes whole), which a program's
+// output may split anywhere. A notification's title and body are shorter.
+// Anything longer is no report.
+const CARRY_MAX: usize = 4096;
 
 // What a program in a tab says it is doing, read from its output as it
 // arrives. The pty hands output over in whatever pieces it likes, so the
@@ -1230,6 +1245,14 @@ pub struct ActivityScan {
     // How the program's own turn last ended, None while it works or before
     // it has ended one.
     ended: Option<Ended>,
+    // What each blocked id said about its wait; an id that isn't blocked
+    // has none.
+    said: BTreeMap<String, Said>,
+    // The tab's OSC7577_TOKEN, once it has one, and what its output
+    // reported with it (see resume.rs).
+    token: Option<String>,
+    reports: Reports,
+    resumes: Vec<Verdict>,
     // The program has ended a turn with done or error since it started (or
     // last cleared everything). Only then is idle straight from working
     // an interrupt: an older claude or codex, or another program, ends
@@ -1243,6 +1266,10 @@ pub struct ActivityScan {
 // is gone and never clears it, which would spin the tab forever; one that
 // is really at work keeps sending its progress.
 pub const STALE_AGENT: Duration = Duration::from_secs(10 * 60);
+
+// The most reports of OSC 7577 held until the tab looks at them: a program
+// that floods them gets the first few.
+const RESUMES_KEPT: usize = 256;
 
 impl ActivityScan {
     // The tab's activity after this output, when it held any report.
@@ -1258,9 +1285,10 @@ impl ActivityScan {
         }
         let found = reports(&data);
         self.notices += notices(&data);
+        self.read_resumes(&data);
         self.carry = unfinished(&data).to_vec();
         let mut heard = false;
-        for (state, id) in &found {
+        for program_status::Status { state, id, said } in &found {
             // The turn is over either way: an error waits on you only in
             // what kennel says about it (ended), so the tab is free for a
             // queued prompt or continue after a limit, as after any turn.
@@ -1269,6 +1297,7 @@ impl ActivityScan {
                 "blocked" => Activity::Blocked,
                 "idle" | "done" | "error" => Activity::Idle,
                 "clear" if id.is_empty() => {
+                    self.said.clear();
                     self.states.clear();
                     self.heard.clear();
                     self.carried.clear();
@@ -1279,6 +1308,7 @@ impl ActivityScan {
                     continue;
                 }
                 "clear" => {
+                    self.said.remove(id);
                     self.states.remove(id);
                     self.heard.remove(id);
                     self.carried.remove(id);
@@ -1308,6 +1338,12 @@ impl ActivityScan {
             } else {
                 self.carried.remove(id);
             }
+            // Each report replaces its record whole, so a wait that now says
+            // nothing, or isn't one, has nothing left to say.
+            match said {
+                Some(said) => self.said.insert(id.clone(), said.clone()),
+                None => self.said.remove(id),
+            };
             self.states.insert(id.clone(), activity);
             self.heard.insert(id.clone(), now);
             heard = true;
@@ -1351,6 +1387,39 @@ impl ActivityScan {
 
     pub fn take_notices(&mut self) -> usize {
         std::mem::take(&mut self.notices)
+    }
+
+    // What the program said about the wait that blocks the tab: its own
+    // turn's, else a background agent's.
+    pub fn said(&self) -> Option<&Said> {
+        self.said.get("").or_else(|| self.said.values().next())
+    }
+
+    // The tab's token, the one in its first process's environment. Reports
+    // are read for OSC 7577 only from now on, and only with a mac made with it.
+    pub fn set_token(&mut self, token: &str) {
+        self.token = Some(token.to_string());
+    }
+
+    // What the OSC 7577 reports that weren't ignored came to since last
+    // asked, in the order they came.
+    pub fn take_resumes(&mut self) -> Vec<Verdict> {
+        std::mem::take(&mut self.resumes)
+    }
+
+    fn read_resumes(&mut self, data: &[u8]) {
+        let Some(token) = &self.token else {
+            return;
+        };
+        let now = resume::unix_now();
+        for (body, length) in sequences(data, resume::OSC) {
+            if length > resume::LONGEST || self.resumes.len() >= RESUMES_KEPT {
+                continue;
+            }
+            if let Some(verdict) = self.reports.judge(&body, token, now) {
+                self.resumes.push(verdict);
+            }
+        }
     }
 
     // Waiting on you beats working, which beats idle: a finished turn with a
@@ -1753,6 +1822,139 @@ mod tests {
         );
         assert_eq!(activity(b"\x1b]7501;state=clear\x07"), Some(Activity::Idle));
         assert_eq!(activity(b"plain output"), None);
+    }
+
+    const TOKEN: &str = "dummy-token-replace-me";
+
+    // A report as a program that knows the tab's token sends it, made now.
+    fn resume_report(pairs: &str, end: &str) -> Vec<u8> {
+        let pairs = pairs.replace("TIME", &resume::unix_now().to_string());
+        let mac = resume::mac(&pairs, TOKEN);
+        format!("\x1b]7577;{pairs}:mac={mac}{end}").into_bytes()
+    }
+
+    fn run(pid: u32, argv: &str) -> Verdict {
+        Verdict::Set {
+            pid,
+            record: resume::Record {
+                argv: argv.split(' ').map(String::from).collect(),
+                cwd: None,
+            },
+        }
+    }
+
+    #[test]
+    fn a_report_of_osc_7577_is_read_with_the_tabs_token_and_only_with_it() {
+        let nvim = resume_report("pid=7:time=TIME:argv=bnZpbQ==,LVM=,L2EvYg==", "\x07");
+        let mut scan = ActivityScan::default();
+        scan.feed(&nvim);
+        assert_eq!(scan.take_resumes(), vec![]);
+        scan.set_token(TOKEN);
+        scan.feed(&nvim);
+        assert_eq!(scan.take_resumes(), vec![run(7, "nvim -S /a/b")]);
+        // Asked for once.
+        assert_eq!(scan.take_resumes(), vec![]);
+        // Both terminators, between other output and other reports.
+        let mut chunk = b"text\x1b]7501;state=working\x07".to_vec();
+        chunk.extend(resume_report("pid=7:time=TIME:argv=aHRvcA==", "\x1b\\"));
+        chunk.extend(resume_report("pid=7:time=TIME:clear=1", "\x07"));
+        assert_eq!(scan.feed(&chunk), Some(Activity::Working));
+        assert_eq!(
+            scan.take_resumes(),
+            vec![run(7, "htop"), Verdict::Clear { pid: 7 }]
+        );
+        // Text that was printed, with the wrong token's mac, or none.
+        let mut other = ActivityScan::default();
+        other.set_token("another-token-of-another-tab");
+        other.feed(&nvim);
+        other.feed(b"\x1b]7577;pid=7:time=1:argv=bnZpbQ==\x07");
+        assert_eq!(other.take_resumes(), vec![]);
+    }
+
+    #[test]
+    fn a_report_of_osc_7577_cut_in_pieces_is_read_once_it_is_whole() {
+        let report = resume_report("pid=9:time=TIME:argv=bGF6eWdpdA==", "\x1b\\");
+        let mut scan = ActivityScan::default();
+        scan.set_token(TOKEN);
+        for piece in report.chunks(7) {
+            assert_eq!(scan.take_resumes(), vec![]);
+            scan.feed(piece);
+        }
+        assert_eq!(scan.take_resumes(), vec![run(9, "lazygit")]);
+        // One that stops short is no report, and what follows is read.
+        scan.feed(&report[..report.len() - 5]);
+        scan.feed(&resume_report("pid=9:time=TIME:clear=1", "\x07"));
+        assert_eq!(scan.take_resumes(), vec![Verdict::Clear { pid: 9 }]);
+    }
+
+    #[test]
+    fn osc_7577_takes_a_report_of_more_than_two_thousand_bytes_and_not_one_past_the_limit() {
+        let argv = |n: usize| {
+            let first = "bnZpbQ==".to_string();
+            let rest = std::iter::repeat_n("YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=", n);
+            std::iter::once(first.as_str())
+                .chain(rest)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let mut scan = ActivityScan::default();
+        scan.set_token(TOKEN);
+        // About 2400 bytes, in one piece and in two.
+        let big = resume_report(&format!("pid=9:time=TIME:argv={}", argv(60)), "\x07");
+        assert!((2048..4096).contains(&big.len()), "{}", big.len());
+        scan.feed(&big);
+        assert_eq!(scan.take_resumes().len(), 1);
+        scan.feed(&big[..1500]);
+        scan.feed(&big[1500..]);
+        assert_eq!(scan.take_resumes().len(), 1);
+        // Past 4096 bytes whole: nothing, and nothing removed.
+        let huge = resume_report(&format!("pid=9:time=TIME:argv={}", argv(120)), "\x07");
+        assert!(huge.len() > resume::LONGEST);
+        scan.feed(&huge);
+        assert_eq!(scan.take_resumes(), vec![]);
+    }
+
+    #[test]
+    fn what_a_blocked_program_says_is_kept_until_it_says_something_else() {
+        let mut scan = ActivityScan::default();
+        assert_eq!(scan.said(), None);
+        scan.feed(
+            b"\x1b]7501;state=blocked:app=claude-code:kind=permission:msg=QXBwcm92ZSBlZGl0IHRvIG1haW4ucnM=\x07",
+        );
+        let said = scan.said().unwrap();
+        assert_eq!(
+            said.words(),
+            "Waiting for permission: Approve edit to main.rs"
+        );
+        // A background agent's wait doesn't hide its own turn's.
+        scan.feed(b"\x1b]7501;state=blocked:id=a1:kind=question:msg=T2s=\x07");
+        assert_eq!(
+            scan.said().unwrap().words(),
+            "Waiting for permission: Approve edit to main.rs"
+        );
+        scan.feed(b"\x1b]7501;state=working\x07");
+        assert_eq!(scan.said().unwrap().words(), "Waiting for your answer: Ok");
+        scan.feed(b"\x1b]7501;state=idle:id=a1\x07");
+        assert_eq!(scan.said(), None);
+        scan.feed(b"\x1b]7501;state=blocked:kind=auth\x07");
+        assert_eq!(scan.said().unwrap().words(), "Waiting for a login");
+        scan.feed(b"\x1b]7501;state=clear\x07");
+        assert_eq!(scan.said(), None);
+    }
+
+    #[test]
+    fn a_report_with_a_message_that_isnt_one_line_changes_nothing() {
+        let mut scan = ActivityScan::default();
+        scan.feed(b"\x1b]7501;state=working\x07");
+        // "a\nb" and "a<ESC>[31m" as the message.
+        assert_eq!(scan.feed(b"\x1b]7501;state=blocked:msg=YQpi\x07"), None);
+        assert_eq!(scan.feed(b"\x1b]7501;state=blocked:msg=YRtbMzFt\x07"), None);
+        assert_eq!(scan.said(), None);
+        assert_eq!(scan.own(), Activity::Working);
+        // A report past 4096 bytes whole is discarded too.
+        let long = format!("\x1b]7501;state=blocked:app={}\x07", "a".repeat(4100));
+        assert_eq!(scan.feed(long.as_bytes()), None);
+        assert_eq!(scan.own(), Activity::Working);
     }
 
     // Turns as claude 2.1.326 reports them (BEL ends its reports, msg is

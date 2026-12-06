@@ -41,6 +41,16 @@ pub fn run_then_shell(_: &str, _: &[String], _: &[String]) -> Option<(String, Ve
     None
 }
 
+pub fn absolute_text(text: &str) -> bool {
+    super::windows_absolute(text)
+}
+
+// Not read: kennel starts no program a report names here (there is no sh
+// to hand the words to, see run_then_shell), so there is no right to lend.
+pub fn elevated() -> bool {
+    false
+}
+
 pub fn names_a_path(program: &str) -> bool {
     super::windows_names_a_path(program)
 }

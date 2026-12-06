@@ -83,6 +83,11 @@ pub use imp::{find_program, find_program_on, is_program, names_a_path};
 // the hook's own name isn't there ("" for none, ".exe" on Windows).
 pub use imp::{HOOK_EXTENSION, runs_as_hook};
 
+// Whether text a program reported (resume.rs) is an absolute path as this
+// system reads one, and whether kennel runs with elevated rights (root),
+// which it never resumes programs with.
+pub use imp::{absolute_text, elevated};
+
 // Variables from the terminal kennel was started in that must not reach a
 // tab, on top of the ones every system shares (see launch.rs).
 pub use imp::{INHERITED_EXTRA, INHERITED_PREFIXES_EXTRA};
@@ -320,6 +325,29 @@ pub fn cmd_mangles(program: &Path, arg: &str) -> bool {
         .and_then(OsStr::to_str)
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
     batch && arg.contains(['"', '%', '&', '|', '<', '>', '^', '(', ')', '\n', '\r'])
+}
+
+// An absolute path on a unix: it starts at the root.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn posix_absolute(text: &str) -> bool {
+    text.starts_with('/')
+}
+
+// An absolute path on Windows: a drive and a slash (`C:\code`, `C:/code`) or
+// a network share (`\\server\share\code`). `\code`, `/code` and `C:code`
+// are read from the current drive or folder, so they are not, and neither is
+// the `/C:/code` of a file: URL.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_absolute(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if let [drive, b':', slash, ..] = bytes {
+        return drive.is_ascii_alphabetic() && matches!(slash, b'\\' | b'/');
+    }
+    let Some(share) = text.strip_prefix("\\\\") else {
+        return false;
+    };
+    let mut parts = share.split(['\\', '/']).filter(|part| !part.is_empty());
+    parts.next().is_some() && parts.next().is_some()
 }
 
 // Whether Windows reads a program name as a path: a slash of either kind, or
