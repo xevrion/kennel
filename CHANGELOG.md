@@ -6,6 +6,11 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ## Unreleased
 
+### Changed
+
+- The Mac download and the Homebrew cask no longer ask you to clear the quarantine mark, since
+  Kennel.app is signed with a Developer ID and notarized.
+
 ## 0.2.0 - 2026-12-06
 
 ### Added

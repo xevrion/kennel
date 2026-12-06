@@ -13,10 +13,7 @@ brew install --cask xevrion/tap/kennel
 ```
 
 This puts `Kennel.app` in your Applications folder and `kennel-desktop` on
-your PATH. Kennel is not signed with an Apple Developer ID or notarized yet,
-so the cask removes macOS's quarantine mark from the app it installed, after
-Homebrew has checked the download's SHA-256; without that, macOS refuses to
-open it.
+your PATH.
 
 On Linux (x86_64):
 

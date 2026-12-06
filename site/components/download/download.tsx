@@ -1,8 +1,7 @@
 "use client";
 
-import { lazy, Suspense, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { Arrow, Chevron, GitHubMark } from "@/components/ui/arrow";
-import { CopyIcon, useCopy } from "@/components/ui/copy-command";
 import { OsMark } from "@/components/ui/os-marks";
 import { DOWNLOADS, detectOs, OSES, type Os } from "@/lib/release";
 import { REPO } from "@/lib/sections";
@@ -137,38 +136,12 @@ export function GitHubPill({ label = "GitHub" }: { label?: string }) {
   );
 }
 
-const UNQUARANTINE = "xattr -dr com.apple.quarantine /Applications/Kennel.app";
-
-// A command in a small pill you click to copy.
-function CopyChip({ text }: { text: string }) {
-  const [copied, copy] = useCopy(text);
-  return (
-    <button
-      type="button"
-      onClick={copy}
-      aria-label={`copy ${text}`}
-      className="group inline-flex h-8 max-w-full items-center gap-2 rounded-full bg-foreground/[0.07] pr-1 pl-3 font-mono text-[12px] text-ash transition-colors duration-(--dur-hover) hover:bg-foreground/[0.12] hover:text-chalk"
-    >
-      <code className="min-w-0 truncate">{text}</code>
-      <span className="relative size-6 flex-none">
-        <CopyIcon copied={copied} className="size-3" />
-      </span>
-    </button>
-  );
-}
-
-// What to know before opening the download: Kennel.app and the Windows
-// build aren't signed yet (README.md, "Install"), and the Linux builds
-// are x86_64 only. Null until the browser says which system it is.
-// `brief` is the hero's: one line under the install line, with the Mac's
-// command folded away behind "how to open it", so the first screen keeps
-// room for the app and the warning doesn't outweigh the download.
-// The release workflow can now notarize the Mac app (docs/RELEASING.md,
-// "Signing the Mac build"), but 0.1.0 went out without it: drop MacNote
-// and MacBrief's "not signed" copy at the first notarized release.
-export function DownloadNote({ className = "", brief = false }: { className?: string; brief?: boolean }) {
+// What to know before opening the download: the Windows build isn't
+// signed yet (README.md, "Install"), and the Linux builds are x86_64
+// only. The Mac build is notarized, so it needs no note. Null until the
+// browser says which system it is.
+export function DownloadNote({ className = "" }: { className?: string }) {
   const os = useOs();
-  if (os === "macos") return brief ? <MacBrief className={className} /> : <MacNote className={className} />;
   if (os === "windows") {
     return (
       <p className={`dl-fade ${className}`}>
@@ -180,39 +153,6 @@ export function DownloadNote({ className = "", brief = false }: { className?: st
     return <p className={`dl-fade ${className}`}>For x86_64, with glibc 2.35 or newer and a Vulkan driver.</p>;
   }
   return null;
-}
-
-function MacNote({ className }: { className: string }) {
-  return (
-    <div className={`dl-fade flex w-full min-w-0 flex-col items-center gap-2 px-4 ${className}`}>
-      <p className="max-w-full">Not signed yet: after moving Kennel.app to Applications, run this once.</p>
-      <CopyChip text={UNQUARANTINE} />
-    </div>
-  );
-}
-
-function MacBrief({ className }: { className: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={`dl-fade flex w-full min-w-0 flex-col items-center gap-2 px-4 ${className}`}>
-      <p className="max-w-full">
-        Or paste that in a terminal. The download isn&rsquo;t signed yet:{" "}
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls="dl-unquarantine"
-          onClick={() => setOpen((o) => !o)}
-          className="underline decoration-current/35 underline-offset-[3px] transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-current"
-        >
-          how to open it
-        </button>
-      </p>
-      <div id="dl-unquarantine" hidden={!open} className="dl-fade max-w-full">
-        <p className="mb-2">After moving Kennel.app to Applications, run this once.</p>
-        <CopyChip text={UNQUARANTINE} />
-      </div>
-    </div>
-  );
 }
 
 export function StarIcon({ className = "size-3.5" }: { className?: string }) {

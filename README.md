@@ -53,10 +53,9 @@ Windows (x86_64; the basics have run on a real PC, and notifications, undo, who 
 the brake there are in testing). Agent tabs need `claude` or `codex` on your `PATH`; shell tabs
 work without them.
 
-**Unsigned builds.** Kennel isn't signed yet. The one-line installers and Homebrew handle it; a
-`Kennel.app` unzipped from a browser download needs this once:
-`xattr -dr com.apple.quarantine /Applications/Kennel.app`. On Windows, if SmartScreen warns,
-choose **More info**, then **Run anyway**.
+**Signing.** `Kennel.app` is signed with a Developer ID and notarized by Apple, so it opens
+without a warning. The Windows build isn't signed yet: if SmartScreen warns, choose **More info**,
+then **Run anyway**.
 
 <details>
 <summary>Release files, AppImage, Arch, removing Kennel, building from source</summary>

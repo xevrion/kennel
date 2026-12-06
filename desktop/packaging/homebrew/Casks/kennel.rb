@@ -20,16 +20,6 @@ cask "kennel" do
   app "Kennel.app"
   binary "#{appdir}/Kennel.app/Contents/MacOS/kennel-desktop"
 
-  # Kennel is signed ad hoc, not yet with a Developer ID, and macOS kills an
-  # ad hoc signed app that carries the quarantine mark, from Finder and from
-  # a terminal alike. The one-line install never gets the mark; this gives
-  # the cask the same app, after Homebrew has checked its SHA-256.
-  postflight_steps do
-    run "/usr/bin/xattr",
-        args:           ["-dr", "com.apple.quarantine", "{{appdir}}/Kennel.app"],
-        writable_paths: ["{{appdir}}/Kennel.app"]
-  end
-
   # Only Kennel's own files: its state folder (tabs, settings, undo's copies)
   # and the preferences macOS keeps under its bundle id. Claude and Codex
   # sessions live in their own folders and are never touched.
@@ -37,9 +27,4 @@ cask "kennel" do
     "~/Library/Application Support/kennel",
     "~/Library/Preferences/io.github.xevrion.kennel.plist",
   ]
-
-  caveats <<~EOS
-    Kennel is not signed with an Apple Developer ID or notarized yet. This
-    cask removed the quarantine mark from Kennel.app so macOS opens it.
-  EOS
 end
