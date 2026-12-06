@@ -45,9 +45,10 @@ pub fn absolute_text(text: &str) -> bool {
     super::windows_absolute(text)
 }
 
-// Not read: kennel starts no program a report names here (there is no sh
-// to hand the words to, see run_then_shell), so there is no right to lend.
-pub fn elevated() -> bool {
+// Kennel starts no program a report names here (there is no sh to hand the
+// words to, see run_then_shell), so it keeps none either: a record that is
+// never run would only be kept for nothing.
+pub fn can_resume() -> bool {
     false
 }
 

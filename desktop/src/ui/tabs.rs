@@ -276,7 +276,7 @@ impl Workspace {
         let listen = Listen::of(&self.kennel.tabs[index].spec);
         let resumes = self.keeps_resumes(self.kennel.tabs[index].spec.is_shell());
         let grid = self.kennel.start_grid(index);
-        let spawned = TerminalView::spawn(launch, listen, grid, colors, look, cx);
+        let spawned = TerminalView::spawn(launch, listen, resumes, grid, colors, look, cx);
         let links = self.link_context(index, &launch.cwd);
         let window_active = self.window_active(cx);
         let tab = &mut self.kennel.tabs[index];

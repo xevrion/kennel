@@ -39,7 +39,16 @@ pub struct Pty {
 }
 
 impl Pty {
-    pub fn spawn(launch: &Launch, size: GridSize) -> Result<(Pty, Receiver<PtyEvent>), String> {
+    // `resumes` says a program in the tab may report how to resume it (OSC
+    // 7577): only then does the first process get a token, which tells its
+    // programs that a terminal is listening. A tab that keeps no reports
+    // (an agent's, the setting off, kennel as root) has none, and a token
+    // from kennel's own environment or a folder's is taken out.
+    pub fn spawn(
+        launch: &Launch,
+        size: GridSize,
+        resumes: bool,
+    ) -> Result<(Pty, Receiver<PtyEvent>), String> {
         let pty = native_pty_system()
             .openpty(pty_size(size))
             .map_err(|e| format!("Couldn't open a terminal: {e}"))?;
@@ -49,11 +58,11 @@ impl Pty {
         // platform hands over the full path of `claude.cmd` instead, found
         // on the PATH the tab will see.
         let mut command = launch.command();
-        // Each tab has a token of its own, new at every start, set last so
-        // neither kennel's environment nor a folder's can name another. A
+        // Each such tab has a token of its own, new at every start, set last
+        // so neither kennel's environment nor a folder's can name another. A
         // system with no random source gives the tab none, which tells its
         // programs that nothing is listening.
-        let token = Token::generate();
+        let token = resumes.then(Token::generate).flatten();
         match &token {
             Some(token) => command.env(resume::TOKEN_VAR, token.as_str()),
             None => command.env_remove(resume::TOKEN_VAR),
@@ -283,7 +292,7 @@ read -r answer
             cwd: tmp.path().to_path_buf(),
             env: Vec::new(),
         };
-        let (pty, events) = Pty::spawn(&launch, GridSize::default()).unwrap();
+        let (pty, events) = Pty::spawn(&launch, GridSize::default(), false).unwrap();
         let mut tab = Tab {
             pty,
             events,
@@ -340,8 +349,8 @@ read -r line
             cwd: tmp.path().to_path_buf(),
             env: vec![(resume::TOKEN_VAR.into(), "a-folders-own-token".into())],
         };
-        let (pty, events) = Pty::spawn(&launch, GridSize::default()).unwrap();
-        let (other, _) = Pty::spawn(&launch, GridSize::default()).unwrap();
+        let (pty, events) = Pty::spawn(&launch, GridSize::default(), true).unwrap();
+        let (other, _) = Pty::spawn(&launch, GridSize::default(), true).unwrap();
         let token = pty.token().unwrap().to_string();
         assert_ne!(token, other.token().unwrap());
         assert_ne!(token, "a-folders-own-token");
@@ -367,6 +376,46 @@ read -r line
         stranger.set_token(other.token().unwrap());
         stranger.output(tab.text.as_bytes(), 0, Instant::now());
         assert!(stranger.take_resumes().is_empty());
+    }
+
+    // A tab that keeps no reports (an agent's, the setting off, kennel as
+    // root) has no token for its programs to find, whatever kennel's
+    // environment or a folder's names, so none of them signs a report nobody
+    // keeps.
+    #[test]
+    fn a_tab_that_keeps_no_reports_has_no_token_in_its_environment() {
+        if !process::RUNS_SCRIPTS {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let script = tmp.path().join("program");
+        fs::write(
+            &script,
+            "#!/bin/sh\nprintf 'token:%s:\\n' \"${OSC7577_TOKEN-unset}\"\nread -r line\n",
+        )
+        .unwrap();
+        process::make_executable(&script);
+        let launch = Launch {
+            program: script.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            cwd: tmp.path().to_path_buf(),
+            env: vec![(resume::TOKEN_VAR.into(), "a-folders-own-token".into())],
+        };
+        for (resumes, shows) in [(false, "token:unset:"), (true, "token:")] {
+            let (pty, events) = Pty::spawn(&launch, GridSize::default(), resumes).unwrap();
+            assert_eq!(pty.token().is_some(), resumes);
+            let mut tab = Tab {
+                pty,
+                events,
+                screen: Screen::new(80, 24),
+                status: Reader::new(Listen::Notices),
+                text: String::new(),
+                heard: Vec::new(),
+            };
+            tab.read_until(|tab| tab.text.contains(shows));
+            assert!(!tab.text.contains("a-folders-own-token"), "{}", tab.text);
+            assert_eq!(tab.text.contains("unset"), !resumes, "{}", tab.text);
+        }
     }
 
     // Sleeping a tab drops its terminal and waking it starts the program
@@ -427,7 +476,7 @@ read -r line
                 cwd: dir.to_path_buf(),
                 env: Vec::new(),
             };
-            let (pty, events) = Pty::spawn(&launch, GridSize::default()).unwrap();
+            let (pty, events) = Pty::spawn(&launch, GridSize::default(), false).unwrap();
             let mut text = String::new();
             within("the agent never started", || {
                 while let Ok(PtyEvent::Output(bytes)) = events.try_recv() {

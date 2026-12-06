@@ -84,9 +84,9 @@ pub use imp::{find_program, find_program_on, is_program, names_a_path};
 pub use imp::{HOOK_EXTENSION, runs_as_hook};
 
 // Whether text a program reported (resume.rs) is an absolute path as this
-// system reads one, and whether kennel runs with elevated rights (root),
-// which it never resumes programs with.
-pub use imp::{absolute_text, elevated};
+// system reads one, and whether kennel keeps and starts programs that said
+// how to resume (not as root, and not where there is no sh to start them).
+pub use imp::{absolute_text, can_resume};
 
 // Variables from the terminal kennel was started in that must not reach a
 // tab, on top of the ones every system shares (see launch.rs).

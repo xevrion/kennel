@@ -1233,6 +1233,10 @@ pub struct ActivityScan {
     states: BTreeMap<String, Activity>,
     // When each id's state last arrived.
     heard: BTreeMap<String, Instant>,
+    // Which report each id's record came from last, counting from the first,
+    // to tell the one updated least recently when there are too many.
+    updated: BTreeMap<String, u64>,
+    reports_read: u64,
     // The program's own turn has worked since it started (or last cleared
     // everything).
     own_worked: bool,
@@ -1267,6 +1271,11 @@ pub struct ActivityScan {
 // is really at work keeps sending its progress.
 pub const STALE_AGENT: Duration = Duration::from_secs(10 * 60);
 
+// The most records (ids) of OSC 7501 a tab holds: the spec asks for at least
+// 64 and at most 256, since a program can name as many as it writes. Past it
+// the record updated least recently goes.
+const MOST_RECORDS: usize = 256;
+
 // The most reports of OSC 7577 held until the tab looks at them: a program
 // that floods them gets the first few.
 const RESUMES_KEPT: usize = 256;
@@ -1300,6 +1309,7 @@ impl ActivityScan {
                     self.said.clear();
                     self.states.clear();
                     self.heard.clear();
+                    self.updated.clear();
                     self.carried.clear();
                     self.own_worked = false;
                     self.ended = None;
@@ -1307,11 +1317,9 @@ impl ActivityScan {
                     heard = true;
                     continue;
                 }
+                // The record and every one beneath it (`a/b` is below `a`).
                 "clear" => {
-                    self.said.remove(id);
-                    self.states.remove(id);
-                    self.heard.remove(id);
-                    self.carried.remove(id);
+                    self.forget_below(id);
                     heard = true;
                     continue;
                 }
@@ -1319,6 +1327,7 @@ impl ActivityScan {
                 // nothing about what it does.
                 _ => continue,
             };
+            self.make_room(id);
             if id.is_empty() {
                 self.own_worked |= activity == Activity::Working;
                 self.says_done |= matches!(state.as_str(), "done" | "error");
@@ -1346,9 +1355,49 @@ impl ActivityScan {
             };
             self.states.insert(id.clone(), activity);
             self.heard.insert(id.clone(), now);
+            self.reports_read += 1;
+            self.updated.insert(id.clone(), self.reports_read);
             heard = true;
         }
         heard.then(|| self.overall(now))
+    }
+
+    // Takes `id` out of every place a record is kept.
+    fn forget(&mut self, id: &str) {
+        self.said.remove(id);
+        self.states.remove(id);
+        self.heard.remove(id);
+        self.updated.remove(id);
+        self.carried.remove(id);
+    }
+
+    // `clear` of an id: the record and every record beneath it.
+    fn forget_below(&mut self, id: &str) {
+        let below = |other: &str| {
+            other == id
+                || other
+                    .strip_prefix(id)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        };
+        let ids: Vec<String> = self.states.keys().filter(|k| below(k)).cloned().collect();
+        for id in ids {
+            self.forget(&id);
+        }
+    }
+
+    // Room for a record of `id`, which a report is about to make: when the
+    // tab holds as many as it may and this is a new one, the record updated
+    // least recently goes.
+    fn make_room(&mut self, id: &str) {
+        if self.states.len() < MOST_RECORDS || self.states.contains_key(id) {
+            return;
+        }
+        let oldest = (self.updated.iter())
+            .min_by_key(|(_, at)| **at)
+            .map(|(id, _)| id.clone());
+        if let Some(oldest) = oldest {
+            self.forget(&oldest);
+        }
     }
 
     // The tab's activity once a background agent that said it works has
@@ -1839,6 +1888,7 @@ mod tests {
             record: resume::Record {
                 argv: argv.split(' ').map(String::from).collect(),
                 cwd: None,
+                seen_cwd: None,
             },
         }
     }
@@ -1954,6 +2004,72 @@ mod tests {
         // A report past 4096 bytes whole is discarded too.
         let long = format!("\x1b]7501;state=blocked:app={}\x07", "a".repeat(4100));
         assert_eq!(scan.feed(long.as_bytes()), None);
+        assert_eq!(scan.own(), Activity::Working);
+    }
+
+    #[test]
+    fn a_tab_holds_at_most_256_records_and_drops_the_one_updated_longest_ago() {
+        let mut scan = ActivityScan::default();
+        let report = |id: &str| format!("\x1b]7501;state=blocked:id={id}:msg=aGk=\x07");
+        for n in 0..MOST_RECORDS {
+            scan.feed(report(&format!("a{n}")).as_bytes());
+        }
+        assert_eq!(scan.states.len(), MOST_RECORDS);
+        // Updating one makes it the newest; a new one pushes out the oldest.
+        scan.feed(report("a0").as_bytes());
+        scan.feed(report("fresh").as_bytes());
+        assert_eq!(scan.states.len(), MOST_RECORDS);
+        assert!(scan.states.contains_key("a0"));
+        assert!(scan.states.contains_key("fresh"));
+        assert!(!scan.states.contains_key("a1"));
+        // Every place a record is kept lets go of it together.
+        for map in [scan.said.len(), scan.heard.len(), scan.updated.len()] {
+            assert_eq!(map, MOST_RECORDS);
+        }
+        // A flood of ids, in one piece and many, stays at the cap.
+        let flood: String = (0..5000).map(|n| report(&format!("i{n}"))).collect();
+        scan.feed(flood.as_bytes());
+        assert_eq!(scan.states.len(), MOST_RECORDS);
+        assert_eq!(scan.said.len(), MOST_RECORDS);
+        assert_eq!(scan.heard.len(), MOST_RECORDS);
+        assert_eq!(scan.updated.len(), MOST_RECORDS);
+        assert!(scan.states.contains_key("i4999"));
+        assert!(!scan.states.contains_key("i0"));
+    }
+
+    #[test]
+    fn clearing_an_id_takes_away_the_records_beneath_it() {
+        let mut scan = ActivityScan::default();
+        for id in ["build", "build/test", "build/test/deep", "buildx", "other"] {
+            scan.feed(format!("\x1b]7501;state=blocked:id={id}:msg=aGk=\x07").as_bytes());
+        }
+        scan.feed(b"\x1b]7501;state=clear:id=build\x07");
+        let left: Vec<&str> = scan.states.keys().map(String::as_str).collect();
+        assert_eq!(left, ["buildx", "other"]);
+        assert_eq!(scan.said.len(), 2);
+        assert_eq!(scan.heard.len(), 2);
+        assert_eq!(scan.updated.len(), 2);
+        // A child alone leaves its parent.
+        scan.feed(b"\x1b]7501;state=working:id=other/sub\x07");
+        scan.feed(b"\x1b]7501;state=clear:id=other/sub\x07");
+        assert!(scan.states.contains_key("other"));
+        assert!(!scan.states.contains_key("other/sub"));
+    }
+
+    #[test]
+    fn a_report_with_an_id_outside_the_grammar_changes_nothing() {
+        let mut scan = ActivityScan::default();
+        scan.feed(b"\x1b]7501;state=working\x07");
+        let long = format!("\x1b]7501;state=blocked:id={}\x07", "a".repeat(200));
+        for bad in [
+            long.as_bytes(),
+            b"\x1b]7501;state=blocked:id=a//b\x07",
+            b"\x1b]7501;state=blocked:id=a%20b\x07",
+            b"\x1b]7501;state=blocked:id=\x07",
+        ] {
+            assert_eq!(scan.feed(bad), None);
+        }
+        assert_eq!(scan.states.len(), 1);
         assert_eq!(scan.own(), Activity::Working);
     }
 

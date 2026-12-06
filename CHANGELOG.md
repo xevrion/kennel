@@ -9,11 +9,15 @@ Every change you can see or feel in Kennel, newest first. The format follows
 ### Added
 
 - A program in a shell tab can tell Kennel how to bring it back (OSC 7577, the Program Resume
-  Protocol): Kennel gives each tab a secret token to sign the report
+  Protocol): Kennel gives each shell tab a secret token to sign the report
   with, keeps the command with the tab, and starts it again once the next time it starts that
-  tab, in the folder the program named, then gives you your shell. Only Neovim, Vim, Helix,
-  lazygit, htop, btop, pi, opencode, crush, Gemini, Codex and Claude start this way. Settings ›
-  Terminal › “Bring back programs that say how to resume” turns it off. Not on Windows yet.
+  tab, in the folder the program named (else the one it was in), then gives you your shell.
+  Only Neovim, Vim, Helix, lazygit, htop, btop, pi, opencode, crush, Gemini, Codex and Claude
+  start this way, and only as the program itself or with the one way each picks up where it
+  was (`nvim -S file`, `claude --resume id`, `codex resume id`); a program by its path starts
+  only if that is the one on your PATH or in a system folder. Settings › Terminal › “Bring
+  back programs that say how to resume” turns it off. Not on Windows yet, where Kennel keeps
+  nothing.
 - A tab whose program says why it waits on you (OSC 7501), such as Claude Code asking for
   permission, says it in its status tooltip: “Waiting for permission: Approve edit to main.rs”.
 

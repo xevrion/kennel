@@ -1047,6 +1047,7 @@ mod tests {
         state.tabs[0].resume = Some(Record {
             argv: vec!["nvim".into(), "-S".into(), "/s/1.vim".into()],
             cwd: Some("/home/me/Coding/psdlift".into()),
+            seen_cwd: None,
         });
         save(tmp.path(), &state).unwrap();
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();

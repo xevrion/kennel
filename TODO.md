@@ -448,15 +448,17 @@ commit once it lands and is tried on a real screen.
       view's `terminal/resume.rs`, `ui/program_resume.rs`): signed with the
       tab's `OSC7577_TOKEN`, kept in `tabs.json` as `resume`, run once with
       sh when the tab starts again, only for the programs in
-      `resume::TRUSTED`. OSC 7501's `kind` and `msg` show in a waiting tab's
-      status tooltip (`src/program_status.rs`). Unit tests play the spec's
-      example reports and its table of invalid ones, and a real terminal
-      carries a signed report to the reader. Left: try both with a real
-      Neovim and Claude in a window; the pid's start time (a pid reused
-      while kennel runs); Windows, which keeps the command and starts
-      nothing since there is no sh to hand it to; `ctrl+z` in a resumed
-      program, which sh does not suspend; and a way to see and edit the
-      stored command.
+      `resume::TRUSTED` with the arguments each resumes with, and a path
+      only where the real program lives. OSC 7501's `kind` and `msg` show in
+      a waiting tab's status tooltip (`src/program_status.rs`), with its id
+      grammar and limits checked and at most 256 records a tab. Unit tests
+      play the spec's example reports and its table of invalid ones, and a
+      real terminal carries a signed report to the reader. Left: try both
+      with a real Neovim and Claude in a window; the pid's start time (a pid
+      reused while kennel runs); Windows, which keeps and starts nothing
+      since there is no sh to hand the command to
+      (`platform::can_resume`); `ctrl+z` in a resumed program, which sh does
+      not suspend; and a way to see and edit the stored command.
 
 - [ ] **Literals left in views** (S, 2026-12-01, `polish-hold-the-line`).
       `scripts/check.sh` allows a few sizes not in `style.rs` yet: the

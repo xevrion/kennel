@@ -394,7 +394,7 @@ const ENTRIES: &[Entry] = &[
         section: Section::Terminal,
         label: "Bring back programs that say how to resume",
         description: "A shell tab starts Neovim, Helix and the like again where they left off",
-        more: "Only programs kennel trusts start. The command is kept in tabs.json.",
+        more: "Only programs Kennel trusts start. The command is kept in tabs.json. Turning it on reaches tabs started after.",
         keywords: "terminal resume restore restart relaunch program shell nvim vim hx lazygit htop btop session osc 7577 reopen",
     },
     Entry {
@@ -2197,6 +2197,7 @@ impl Workspace {
                 .iter()
                 .filter(|e| e.section == section)
                 .filter(|e| e.setting != Setting::OptionAsMeta || platform::SYSTEM == System::Mac)
+                .filter(|e| e.setting != Setting::ResumePrograms || kennel::platform::can_resume())
                 .filter(|e| match e.setting {
                     Setting::DarkThemes => shown.iter().any(|(dark, _)| *dark),
                     Setting::LightThemes => shown.iter().any(|(dark, _)| !*dark),

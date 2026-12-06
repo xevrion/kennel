@@ -22,16 +22,17 @@ use gpui_kit::Context;
 // What starting a tab does with the record it holds.
 #[derive(Debug, PartialEq, Eq)]
 enum Plan {
-    // Leaves it stored and runs nothing: the setting is off, kennel runs as
-    // root, or the program is not one kennel trusts.
+    // Leaves it stored and runs nothing: the setting is off, this system or
+    // user can't resume programs (platform::can_resume), or the command is
+    // not one kennel trusts.
     Keep,
     // Forgets it: the tab starts as a new shell.
     Drop,
     Run,
 }
 
-fn plan(on: bool, elevated: bool, shell: bool, fresh: bool, record: &Record) -> Plan {
-    if !on || elevated || !shell {
+fn plan(on: bool, can: bool, shell: bool, fresh: bool, record: &Record) -> Plan {
+    if !on || !can || !shell {
         return Plan::Keep;
     }
     if fresh {
@@ -45,10 +46,11 @@ fn plan(on: bool, elevated: bool, shell: bool, fresh: bool, record: &Record) -> 
 
 impl Workspace {
     // Whether the programs in this tab are heard when they report how to
-    // resume them: a plain shell tab, with the setting on, and kennel not
-    // running as root, whose tabs a resumed program would have the rights of.
+    // resume them: a plain shell tab, with the setting on, where kennel can
+    // start them again (not as root, whose rights a resumed program would
+    // have, and not on Windows, which has no sh to start them with).
     pub(super) fn keeps_resumes(&self, shell: bool) -> bool {
-        self.prefs.resume_programs && shell && !platform::elevated()
+        self.prefs.resume_programs && shell && platform::can_resume()
     }
 
     // Before the tab starts: turns it into its program, once, when it has a
@@ -66,7 +68,7 @@ impl Workspace {
         };
         let what = plan(
             on,
-            platform::elevated(),
+            platform::can_resume(),
             tab.spec.is_shell(),
             starting.fresh,
             &record,
@@ -112,7 +114,7 @@ impl Workspace {
         self.save_prefs();
         let mut changed = false;
         for tab in &mut self.kennel.tabs {
-            let keeps = on && tab.spec.is_shell() && !platform::elevated();
+            let keeps = on && tab.spec.is_shell() && platform::can_resume();
             if let Some(view) = tab.view() {
                 view.update(cx, |view, _| view.set_resumes(keeps));
             }
@@ -135,38 +137,44 @@ mod tests {
         Record {
             argv: vec![program.into(), "-S".into(), "/s/1.vim".into()],
             cwd: None,
+            seen_cwd: None,
         }
     }
 
     #[test]
     fn a_trusted_program_runs_in_a_shell_tab_when_it_starts_again() {
-        let nvim = record("nvim");
-        assert_eq!(plan(true, false, true, false, &nvim), Plan::Run);
-        assert_eq!(
-            plan(true, false, true, false, &record("/opt/bin/nvim")),
-            Plan::Run
-        );
+        assert_eq!(plan(true, true, true, false, &record("nvim")), Plan::Run);
     }
 
     #[test]
-    fn nothing_runs_with_the_setting_off_as_root_or_for_a_program_kennel_does_not_trust() {
+    fn nothing_runs_with_the_setting_off_where_it_cannot_or_for_a_command_kennel_does_not_trust() {
         let nvim = record("nvim");
-        // Stored, not run.
-        assert_eq!(plan(false, false, true, false, &nvim), Plan::Keep);
-        assert_eq!(plan(true, true, true, false, &nvim), Plan::Keep);
-        assert_eq!(plan(true, false, false, false, &nvim), Plan::Keep);
+        // Stored, not run: the setting is off, this system or user can't
+        // resume (Windows, root), or the tab is not a shell's.
+        assert_eq!(plan(false, true, true, false, &nvim), Plan::Keep);
+        assert_eq!(plan(true, false, true, false, &nvim), Plan::Keep);
+        assert_eq!(plan(true, true, false, false, &nvim), Plan::Keep);
         for program in ["ssh", "sudo", "sh", "/bin/bash", "env", "docker"] {
             assert_eq!(
-                plan(true, false, true, false, &record(program)),
+                plan(true, true, true, false, &record(program)),
                 Plan::Keep,
                 "{program}"
             );
         }
+        // A trusted program's name is not enough: a path that is not where
+        // the real one lives, and an argument that runs a command.
+        assert_eq!(
+            plan(true, true, true, false, &record("/tmp/x/nvim")),
+            Plan::Keep
+        );
+        let mut command = record("nvim");
+        command.argv = ["nvim", "-c", "!sh"].map(String::from).to_vec();
+        assert_eq!(plan(true, true, true, false, &command), Plan::Keep);
     }
 
     #[test]
     fn a_tab_started_new_forgets_what_it_would_have_resumed() {
-        assert_eq!(plan(true, false, true, true, &record("nvim")), Plan::Drop);
-        assert_eq!(plan(true, false, true, true, &record("ssh")), Plan::Drop);
+        assert_eq!(plan(true, true, true, true, &record("nvim")), Plan::Drop);
+        assert_eq!(plan(true, true, true, true, &record("ssh")), Plan::Drop);
     }
 }

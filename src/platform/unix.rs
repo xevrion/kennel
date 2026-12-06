@@ -61,11 +61,11 @@ pub fn absolute_text(text: &str) -> bool {
     super::posix_absolute(text)
 }
 
-// Whether kennel runs as root, whose tabs a resumed program would give
-// root's rights.
-pub fn elevated() -> bool {
+// Whether kennel keeps and starts programs that reported how to resume
+// (resume.rs): not as root, whose rights a resumed program would be given.
+pub fn can_resume() -> bool {
     // SAFETY: geteuid only returns a number.
-    unsafe { libc::geteuid() == 0 }
+    unsafe { libc::geteuid() != 0 }
 }
 
 pub fn run_then_shell(

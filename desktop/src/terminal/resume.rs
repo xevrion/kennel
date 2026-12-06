@@ -16,6 +16,7 @@
 //! which the app stores with the tab.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -69,14 +70,36 @@ impl Drop for Watch {
     }
 }
 
+// What the system says of a report's owner.
+struct Found {
+    // How far below the tab's first process it is.
+    depth: usize,
+    // Its exit to watch, which the system may refuse.
+    exit: Option<Exit>,
+    // The folder it is in now, which the spec has a terminal use for a report
+    // that names none.
+    cwd: Option<PathBuf>,
+}
+
 // Whether `pid` is one of the user's live processes with `root` above it,
-// and how far below it; with its exit to watch, which the system may refuse.
-// None when it is neither, or the process list can't be read.
-fn owner_of(root: u32, pid: u32) -> Option<(usize, Option<Exit>)> {
+// and what the system says of it. None when it is neither, or the process
+// list can't be read.
+//
+// The watch is opened first. It holds the process itself, so an owner that
+// quits while the list is read is seen to go (the wait ends at once), and one
+// that was gone before the watch opened is not in the list either: a report
+// never keeps a record for an owner that is already gone. A pid with no watch
+// that is in the list is alive and the system can't watch it.
+fn owner_of(root: u32, pid: u32) -> Option<Found> {
+    let exit = process::exit_of(pid);
     let rows = process::running()?;
     let parents: HashMap<u32, u32> = rows.iter().map(|row| (row.pid, row.ppid)).collect();
     let depth = resume::depth(root, pid, |at| parents.get(&at).copied())?;
-    Some((depth, process::exit_of(pid)))
+    let cwd = rows
+        .into_iter()
+        .find(|row| row.pid == pid)
+        .and_then(|row| row.cwd);
+    Some(Found { depth, exit, cwd })
 }
 
 impl TerminalView {
@@ -123,7 +146,12 @@ impl TerminalView {
                 Verdict::Reject { pid: None } => {}
                 Verdict::Set { pid, record } => {
                     match self.resuming.known.get(&pid).map(|owner| owner.depth) {
-                        Some(depth) => self.resuming.records.set(pid, depth, record),
+                        // Where it is now, as of this report.
+                        Some(depth) => {
+                            let seen = record.cwd.is_none().then(|| process::cwd(pid));
+                            let record = record.seen_in(seen.flatten());
+                            self.resuming.records.set(pid, depth, record)
+                        }
                         None => self.check_owner(pid, record, cx),
                     }
                 }
@@ -146,7 +174,8 @@ impl TerminalView {
             let _ = this.update(cx, |this, cx| {
                 this.resuming.checking = false;
                 match found {
-                    Some((depth, exit)) => {
+                    Some(Found { depth, exit, cwd }) => {
+                        let record = record.seen_in(cwd);
                         let watch = exit.and_then(|exit| this.watch_owner(pid, exit, cx));
                         this.resuming.known.insert(
                             pid,
@@ -238,9 +267,14 @@ mod tests {
             .spawn()
             .unwrap();
         let (me, it) = (std::process::id(), child.id());
-        let (depth, _) = owner_of(me, it).expect("a child of the tab's process is its owner");
-        assert_eq!(depth, 1);
-        assert_eq!(owner_of(me, me).map(|(depth, _)| depth), Some(0));
+        let found = owner_of(me, it).expect("a child of the tab's process is its owner");
+        assert_eq!(found.depth, 1);
+        // Where the system saw it: the folder this test runs in.
+        assert_eq!(
+            found.cwd.map(|cwd| cwd.canonicalize().unwrap()),
+            Some(std::env::current_dir().unwrap().canonicalize().unwrap())
+        );
+        assert_eq!(owner_of(me, me).map(|found| found.depth), Some(0));
         // Neither the other way round nor a process of someone else.
         assert!(owner_of(it, me).is_none());
         assert!(owner_of(me, 1).is_none());

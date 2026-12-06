@@ -369,15 +369,16 @@ fn agent_launch(words: Vec<String>, cwd: &Path, home: &Path) -> Launch {
     launch(&program, &args, cwd)
 }
 
-// Starts a shell tab as the program that reported how to resume itself, in
-// the folder it reported (OSC 7577): sh runs it with each word of argv as an
-// argument, never as shell text, then becomes the tab's shell, so the tab
-// goes on as a shell when the program quits (platform::run_then_shell). False,
-// and `launch` as it was, where that can't be done: no sh to do it (Windows),
-// a program that isn't there, a folder that is gone, which the program said
-// matters to it. The program is looked for on kennel's own PATH, which has
-// the login shell's variables on a Mac, not on the PATH an interactive
-// shell's rc files make.
+// Starts a shell tab as the program that reported how to resume itself (OSC
+// 7577), in the folder it reported, else the one the system saw it in, else
+// the tab's own. sh runs it with each word of argv as an argument, never as
+// shell text, then becomes the tab's shell, so the tab goes on as a shell
+// when the program quits (platform::run_then_shell). False, and `launch` as
+// it was, where that can't be done: no sh to do it (Windows), a program that
+// isn't there, a folder that is gone, which the program said matters to it.
+// The program is looked for on kennel's own PATH, which has the login
+// shell's variables on a Mac, not on the PATH an interactive shell's rc
+// files make.
 pub fn resumed(launch: &mut Launch, record: &crate::resume::Record) -> bool {
     let program = record.program();
     if platform::names_a_path(program) && !platform::is_program(Path::new(program)) {
@@ -392,7 +393,10 @@ pub fn resumed(launch: &mut Launch, record: &crate::resume::Record) -> bool {
     };
     launch.program = program;
     launch.args = args;
-    if let Some(cwd) = &record.cwd {
+    // The folder it said matters is used, and the resume is skipped above
+    // when it is gone; the one the system saw only if it is still there.
+    let seen = record.seen_cwd.as_ref().filter(|cwd| cwd.is_dir());
+    if let Some(cwd) = record.cwd.as_ref().or(seen) {
         launch.cwd = cwd.clone();
     }
     true
@@ -1383,6 +1387,7 @@ mod tests {
                 .map(String::from)
                 .to_vec(),
             cwd: Some(tmp.path().to_path_buf()),
+            seen_cwd: None,
         };
         let mut launch = Launch {
             program: "/bin/echo".into(),
@@ -1420,6 +1425,7 @@ mod tests {
         let record = |argv: &[&str], cwd: Option<PathBuf>| crate::resume::Record {
             argv: argv.iter().map(|a| a.to_string()).collect(),
             cwd,
+            seen_cwd: None,
         };
         let mut launch = shell.clone();
         let there = record(&["/no/such/folder/nvim"], None);
@@ -1428,6 +1434,46 @@ mod tests {
         assert!(!resumed(&mut launch, &gone));
         // Neither touched the command the tab starts with.
         assert_eq!(launch, shell);
+    }
+
+    // Where the program runs again: the folder it reported, else where the
+    // system saw it, else the tab's own. Only the first one stops the resume
+    // when it is gone.
+    #[test]
+    fn a_resumed_program_goes_to_the_folder_it_said_or_was_seen_in_or_the_tabs() {
+        let tmp = TempDir::new().unwrap();
+        let folder = |name: &str| tmp.path().join(name);
+        let (tab, said, seen) = (folder("tab"), folder("said"), folder("seen"));
+        for dir in [&tab, &said, &seen] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let shell = Launch {
+            program: "/bin/zsh".into(),
+            args: vec!["-l".into()],
+            cwd: tab.clone(),
+            env: Vec::new(),
+        };
+        let record = |cwd: Option<&Path>, seen_cwd: Option<&Path>| crate::resume::Record {
+            argv: vec!["nvim".into()],
+            cwd: cwd.map(Path::to_path_buf),
+            seen_cwd: seen_cwd.map(Path::to_path_buf),
+        };
+        let at = |record: &crate::resume::Record| {
+            let mut launch = shell.clone();
+            resumed(&mut launch, record).then_some(launch.cwd)
+        };
+        if at(&record(None, None)).is_none() {
+            // Windows has no sh to hand the words to.
+            return;
+        }
+        assert_eq!(at(&record(None, None)), Some(tab.clone()));
+        assert_eq!(at(&record(None, Some(&seen))), Some(seen.clone()));
+        assert_eq!(at(&record(Some(&said), Some(&seen))), Some(said.clone()));
+        // Where it was seen is gone: the tab's folder, and it still resumes.
+        let gone = folder("deleted");
+        assert_eq!(at(&record(None, Some(&gone))), Some(tab));
+        // Where it said it must run is gone: it does not resume at all.
+        assert_eq!(at(&record(Some(&gone), Some(&seen))), None);
     }
 
     #[test]

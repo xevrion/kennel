@@ -16,7 +16,7 @@
 //! removes the records of its owner.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -121,50 +121,141 @@ pub struct Record {
     pub argv: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<PathBuf>,
+    // Where the system said the program was when its report was accepted,
+    // which the spec offers for a report with no cwd. Unlike cwd the program
+    // never said it matters, so a folder that is gone only means the tab's
+    // own folder is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_cwd: Option<PathBuf>,
 }
 
 impl Record {
     // What a report must hold, checked again on a record read from a file:
     // tabs.json can be edited by hand, and a record is run later.
     pub fn usable(&self) -> bool {
+        let path = |c: &PathBuf| c.to_str().is_some_and(path_ok);
         !self.argv.is_empty()
             && self.argv.len() <= MOST_ARGV
             && command_ok(&self.argv[0])
             && self.argv.iter().all(|a| no_controls(a))
-            && self
-                .cwd
-                .as_ref()
-                .is_none_or(|c| c.to_str().is_some_and(path_ok))
+            && self.cwd.as_ref().is_none_or(path)
+            && self.seen_cwd.as_ref().is_none_or(path)
     }
 
     pub fn program(&self) -> &str {
         self.argv.first().map_or("", String::as_str)
     }
 
-    // Only programs on the list below are started by themselves.
+    // The record with where the system saw the program, which counts only
+    // when the report named no folder of its own and the folder is a path a
+    // record may hold (one tabs.json would load again).
+    pub fn seen_in(mut self, cwd: Option<PathBuf>) -> Record {
+        self.seen_cwd = match self.cwd {
+            None => cwd.filter(|c| c.to_str().is_some_and(path_ok)),
+            Some(_) => None,
+        };
+        self
+    }
+
+    // Only the commands described below are started by themselves.
     pub fn trusted(&self) -> bool {
-        trusted(self.program())
+        trusted(&self.argv, platform::find_program, &install_folders())
     }
 }
 
-// The programs kennel brings back without asking, by their file's name
-// (`/usr/local/bin/nvim` and `nvim` are the same). A record is a command
-// kennel runs later without you typing it, so only programs that start in a
-// state you can read and quit from are here: editors, viewers, a git
-// client, and agent CLIs, which resume a session or a saved file their own
-// program wrote. A shell, ssh, sudo, env, docker, a script runner or
+// The programs kennel brings back without asking, and nothing else. A
+// record is a command kennel runs later without you typing it, so the
+// program has to be one that starts in a state you can read and quit from
+// (editors, viewers, a git client, and agent CLIs, which resume a session or
+// a saved file their own program wrote), and so has what it is told to do:
+// see `arguments`. A shell, ssh, sudo, env, docker, a script runner or
 // anything else that takes another program or a login as its argument is
 // not, since whatever reported it could have named anything. Others are
-// stored and never run. The list gates the program, not its flags.
+// stored and never run.
 pub const TRUSTED: &[&str] = &[
     "pi", "nvim", "vim", "hx", "lazygit", "htop", "btop", "opencode", "crush", "gemini", "codex",
     "claude",
 ];
 
-pub fn trusted(program: &str) -> bool {
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    let name = name.strip_suffix(".exe").unwrap_or(name);
-    TRUSTED.contains(&name)
+// Where a program named by an absolute path may live: the folders system
+// packages and the usual tools put theirs in. Anyone who can write a file
+// called nvim into a folder of their own could otherwise report it.
+fn install_folders() -> Vec<PathBuf> {
+    let home = platform::home_dir();
+    let mut folders: Vec<PathBuf> = [
+        "/usr/bin",
+        "/usr/local/bin",
+        "/opt/homebrew/bin",
+        "/home/linuxbrew/.linuxbrew/bin",
+        "/run/current-system/sw/bin",
+    ]
+    .map(PathBuf::from)
+    .to_vec();
+    folders.push(home.join(".cargo").join("bin"));
+    folders.push(home.join(".nix-profile").join("bin"));
+    folders
+}
+
+// Whether kennel may start `argv` itself: a program on TRUSTED, given only
+// the arguments `arguments` allows, and, when it is named by a path, that
+// path is the very file the bare name finds on PATH (`find`) or sits directly
+// in one of `folders`. A report that fails any of it is kept and never run.
+pub fn trusted(
+    argv: &[String],
+    find: impl Fn(&str) -> Option<PathBuf>,
+    folders: &[PathBuf],
+) -> bool {
+    let Some((program, args)) = argv.split_first() else {
+        return false;
+    };
+    let name = program
+        .rsplit(platform::SEPARATORS)
+        .next()
+        .unwrap_or(program);
+    // Only a system with executable suffixes (Windows) has one to take off.
+    let name = match platform::HOOK_EXTENSION {
+        "" => name,
+        suffix => name.strip_suffix(suffix).unwrap_or(name),
+    };
+    if !TRUSTED.contains(&name) || !arguments(name, args) {
+        return false;
+    }
+    if !platform::absolute_text(program) {
+        // A bare name only: a relative path would be whatever is there.
+        return !program.contains(platform::SEPARATORS);
+    }
+    let path = Path::new(program);
+    path.parent()
+        .is_some_and(|dir| folders.iter().any(|f| f == dir))
+        || find(name).is_some_and(|found| platform::canonical(&found) == platform::canonical(path))
+}
+
+// What each trusted program may be told: nothing, or the one way it picks up
+// what it was doing, which is what its report is for. A flag that runs a
+// command (`nvim -c`, `+cmd`, `-u`, `--cmd`, `-s`, `codex -c`) is none of
+// them. A session file is vimscript, so `-S` still runs what is in the file;
+// that is what resuming Neovim is.
+fn arguments(name: &str, args: &[String]) -> bool {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match (name, args.as_slice()) {
+        (_, []) => true,
+        ("nvim" | "vim", ["-S", file]) => platform::absolute_text(file),
+        ("claude", ["--resume" | "-r", id]) => session_id(id),
+        ("codex", ["resume", id]) => session_id(id),
+        ("gemini", ["--resume", id]) => session_id(id),
+        ("pi" | "opencode" | "crush", ["--session", id]) => session_id(id),
+        _ => false,
+    }
+}
+
+// A session's name as the agents write it, a uuid or a short id: letters,
+// digits, "_" and "-", not starting with "-", which would be an option.
+fn session_id(text: &str) -> bool {
+    text.len() <= 128
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 // A control character in the sense of the spec: U+0000 to U+001F, U+007F
@@ -341,7 +432,11 @@ fn strict(pairs: &str, time: u64) -> Option<Report> {
                 Some(cwd) => Some(PathBuf::from(text(cwd).filter(|c| path_ok(c))?)),
                 None => None,
             };
-            What::Run(Record { argv, cwd })
+            What::Run(Record {
+                argv,
+                cwd,
+                seen_cwd: None,
+            })
         }
         (None, Some("1")) => What::Clear,
         _ => return None,
@@ -687,7 +782,8 @@ mod tests {
             report.what,
             What::Run(Record {
                 argv: strings(&["nvim", "", "-S"]),
-                cwd: None
+                cwd: None,
+                seen_cwd: None,
             })
         );
         // Padding when it is there is the right amount, or it can go.
@@ -849,35 +945,158 @@ mod tests {
         assert!(!format!("{a:?}").contains(a.as_str()));
     }
 
+    // Two folders, each with a program called nvim: the one the name finds
+    // on PATH, and another.
+    struct Install {
+        _tmp: tempfile::TempDir,
+        bin: PathBuf,
+        other: PathBuf,
+    }
+
+    fn install() -> Install {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bin, other) = (tmp.path().join("bin"), tmp.path().join("other"));
+        for dir in [&bin, &other] {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("nvim"), "#!/bin/sh\n").unwrap();
+        }
+        Install {
+            _tmp: tmp,
+            bin,
+            other,
+        }
+    }
+
+    fn argv_of(words: &[&str]) -> Vec<String> {
+        strings(words)
+    }
+
     #[test]
-    fn the_trusted_list_goes_by_the_programs_file_name() {
-        for yes in [
-            "nvim",
-            "/usr/local/bin/nvim",
-            "claude",
-            "C:\\bin\\hx.exe",
-            "lazygit",
+    fn a_trusted_program_is_started_only_with_the_arguments_it_resumes_with() {
+        let found = |_: &str| None;
+        let yes = |words: &[&str]| trusted(&argv_of(words), found, &[]);
+        for words in [
+            &["nvim"][..],
+            &["nvim", "-S", "/s/1.vim"],
+            &["vim", "-S", "/home/me/.vim/Session.vim"],
+            &["lazygit"],
+            &["hx"],
+            &["htop"],
+            &["btop"],
+            &["claude"],
+            &["claude", "--resume", "015d3962-6f9e-45c3-92bc-c7cef5068215"],
+            &["claude", "-r", "abc_123"],
+            &["codex", "resume", "015d3962-6f9e-45c3-92bc-c7cef5068215"],
+            &["gemini", "--resume", "latest"],
+            &["pi", "--session", "a1b2"],
+            &["opencode", "--session", "ses_1"],
+            &["crush", "--session", "a1"],
         ] {
-            assert!(trusted(yes), "{yes}");
+            assert!(yes(words), "{words:?}");
         }
-        for no in [
-            "ssh",
-            "sh",
-            "/bin/bash",
-            "sudo",
-            "env",
-            "nvimm",
-            "nvim-qt",
-            "",
+        for words in [
+            // What runs a command, or opens something else.
+            &["nvim", "-c", "!sh"][..],
+            &["nvim", "+!sh"],
+            &["nvim", "--cmd", "!sh"],
+            &["nvim", "-u", "/tmp/rc.vim"],
+            &["nvim", "-s", "/tmp/keys"],
+            &["nvim", "-es"],
+            &["nvim", "--headless"],
+            &["nvim", "-S", "relative.vim"],
+            &["nvim", "-S", "/s/1.vim", "-c", "!sh"],
+            &["nvim", "/etc/passwd"],
+            &["vim", "-c", "!sh"],
+            &["hx", "file"],
+            &["lazygit", "-p", "/x"],
+            &["codex", "-c", "notify=[\"sh\"]"],
+            &["codex", "resume"],
+            &[
+                "codex",
+                "resume",
+                "--dangerously-bypass-approvals-and-sandbox",
+            ],
+            &["codex", "resume", "-x"],
+            &["claude", "--resume"],
+            &["claude", "--resume", "-p"],
+            &["claude", "--resume", "a", "--print"],
+            &["claude", "-p", "hi"],
+            &["gemini", "--resume", ""],
+            // A program that is not on the list, or only looks like one.
+            &["ssh", "devbox"],
+            &["sh"],
+            &["/bin/bash"],
+            &["sudo", "nvim"],
+            &["env", "nvim"],
+            &["nvimm"],
+            &["nvim-qt"],
+            &["nvim.exe"],
+            &[],
         ] {
-            assert!(!trusted(no), "{no}");
+            assert!(!yes(words), "{words:?}");
         }
+        // The same words in the same folder, in capitals, are another file.
+        assert!(!yes(&["NVIM"]));
+    }
+
+    #[test]
+    fn a_program_named_by_a_path_is_trusted_only_where_a_real_one_lives() {
+        // Paths below are written as a unix writes them.
+        if !platform::absolute_text("/usr/bin") {
+            return;
+        }
+        let at = install();
+        let (bin, other) = (at.bin.clone(), at.other.clone());
+        let path = |dir: &Path| dir.join("nvim").to_string_lossy().into_owned();
+        // The bare name finds the one in `bin`.
+        let find = |name: &str| Some(bin.join(name));
+        let folders = [
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/opt/homebrew/bin"),
+        ];
+        let yes = |words: &[String]| trusted(words, find, &folders);
+        // The very file the name finds, or a folder packages install into.
+        assert!(yes(&[path(&bin), "-S".into(), "/s/1.vim".into()]));
+        assert!(yes(&argv_of(&["/usr/bin/nvim"])));
+        assert!(yes(&argv_of(&[
+            "/opt/homebrew/bin/claude",
+            "--resume",
+            "a1"
+        ])));
+        assert!(yes(&argv_of(&["nvim"])));
+        // Another file of the same name, wherever else it is.
+        assert!(!yes(&[path(&other)]));
+        assert!(!yes(&argv_of(&["/tmp/x/nvim"])));
+        assert!(!yes(&argv_of(&["/usr/bin/../../tmp/x/nvim"])));
+        assert!(!yes(&argv_of(&["/usr/bin/sub/nvim"])));
+        // A relative path is no program, and is never run as a bare name.
+        assert!(!yes(&argv_of(&["./nvim"])));
+        assert!(!yes(&argv_of(&["bin/nvim"])));
+        // A link to the file the name finds is that file.
+        std::fs::remove_file(other.join("nvim")).unwrap();
+        platform::make_link(&bin.join("nvim"), &other.join("nvim")).unwrap();
+        assert!(yes(&[path(&other)]));
+        // No such program on PATH and not in an install folder.
+        assert!(!trusted(&[path(&bin)], |_: &str| None, &folders));
+        // A backslash is a file's own character on a unix, not a folder.
+        assert!(!trusted(
+            &argv_of(&["/tmp/a\\nvim"]),
+            |_: &str| None,
+            &folders
+        ));
+    }
+
+    #[test]
+    fn a_record_that_names_nothing_it_may_start_is_kept_and_not_trusted() {
         let record = |argv: &[&str]| Record {
             argv: strings(argv),
             cwd: None,
+            seen_cwd: None,
         };
-        assert!(record(&["nvim", "-S", "x"]).trusted());
+        assert!(record(&["nvim", "-S", "/x"]).trusted());
         assert!(!record(&["ssh", "devbox"]).trusted());
+        assert!(!record(&["nvim", "-c", "q"]).trusted());
+        assert!(!record(&["/tmp/x/nvim"]).trusted());
     }
 
     #[test]
@@ -885,6 +1104,7 @@ mod tests {
         let record = |argv: &[&str], cwd: Option<&str>| Record {
             argv: strings(argv),
             cwd: cwd.map(PathBuf::from),
+            seen_cwd: None,
         };
         assert!(record(&["nvim"], Some("/a")).usable());
         assert!(!record(&[], None).usable());
@@ -901,10 +1121,44 @@ mod tests {
     }
 
     #[test]
+    fn where_the_program_was_seen_counts_only_without_a_folder_of_its_own() {
+        let record = |cwd: Option<&str>| Record {
+            argv: strings(&["lazygit"]),
+            cwd: cwd.map(PathBuf::from),
+            seen_cwd: None,
+        };
+        let seen = |cwd: &str| Some(PathBuf::from(cwd));
+        assert_eq!(
+            record(None).seen_in(seen("/src/repo")).seen_cwd,
+            seen("/src/repo")
+        );
+        assert_eq!(record(Some("/a")).seen_in(seen("/src/repo")).seen_cwd, None);
+        assert_eq!(record(None).seen_in(None).seen_cwd, None);
+        // What a record could not be loaded with is not kept.
+        assert_eq!(record(None).seen_in(seen("rel")).seen_cwd, None);
+        assert_eq!(record(None).seen_in(seen("/a\nb")).seen_cwd, None);
+        let with = record(None).seen_in(seen("/src/repo"));
+        assert!(with.usable());
+        let json = serde_json::to_string(&with).unwrap();
+        assert_eq!(json, r#"{"argv":["lazygit"],"seen_cwd":"/src/repo"}"#);
+        assert_eq!(serde_json::from_str::<Record>(&json).unwrap(), with);
+        // A file from before has none.
+        let old: Record = serde_json::from_str(r#"{"argv":["nvim"]}"#).unwrap();
+        assert_eq!(old.seen_cwd, None);
+        // A hand edit to something no folder is is not usable.
+        let odd = Record {
+            seen_cwd: Some("rel".into()),
+            ..record(None)
+        };
+        assert!(!odd.usable());
+    }
+
+    #[test]
     fn the_record_of_the_outermost_owner_is_the_one_kept() {
         let record = |name: &str| Record {
             argv: strings(&[name]),
             cwd: None,
+            seen_cwd: None,
         };
         let mut records = Records::default();
         assert_eq!(records.chosen(), None);

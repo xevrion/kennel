@@ -250,7 +250,7 @@ fn start(shared: &Arc<Shared>, spawn: Spawn) -> Result<Frame, String> {
         cwd: spawn.cwd,
         env: spawn.env,
     };
-    let (pty, events) = Pty::spawn(&launch, spawn.size.grid())?;
+    let (pty, events) = Pty::spawn(&launch, spawn.size.grid(), false)?;
     let mut tabs = shared.tabs();
     // A holder that decided to leave while this program started would end
     // it with the rest, so it goes now and the client starts a new holder.

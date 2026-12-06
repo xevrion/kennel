@@ -20,6 +20,13 @@ const MSG_ENCODED: usize = 2732;
 const MSG_DECODED: usize = 2048;
 const TITLE_ENCODED: usize = 256;
 const TITLE_DECODED: usize = 192;
+// The rest of the limits: a key's name, app, and an id as a whole, in each
+// of its segments and in how many levels it goes down.
+const KEY_LONGEST: usize = 16;
+const APP_LONGEST: usize = 32;
+const ID_LONGEST: usize = 128;
+const SEGMENT_LONGEST: usize = 32;
+const ID_LEVELS: usize = 8;
 // The most of a message a status shows, in columns: a tooltip is a line or
 // two, and the spec lets a terminal shorten it.
 const SHOWN: usize = 200;
@@ -87,6 +94,19 @@ fn field<'a>(body: &'a str, key: &str) -> Option<&'a str> {
         .next_back()
 }
 
+// Whether `id` is what the spec's grammar allows: segments of 1 to 32 of
+// `A-Za-z0-9_.+-`, joined by "/", at most 8 of them and 128 bytes in all.
+pub fn id_ok(id: &str) -> bool {
+    id.len() <= ID_LONGEST
+        && id.split('/').count() <= ID_LEVELS
+        && id.split('/').all(|segment| {
+            (1..=SEGMENT_LONGEST).contains(&segment.len())
+                && segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b))
+        })
+}
+
 // A text value: base64 of UTF-8 without controls, within its limits.
 // Err for a report to discard, Ok(None) when there is none.
 fn words(body: &str, key: &str, encoded: usize, decoded: usize) -> Result<Option<String>, ()> {
@@ -104,11 +124,24 @@ fn words(body: &str, key: &str, encoded: usize, decoded: usize) -> Result<Option
 }
 
 // One report's body, `length` bytes as a whole sequence. None for one to
-// discard whole: past the limit, or a msg or title that doesn't decode, has a
-// control character or is too long. What it says of the state is not
-// judged here.
+// discard whole, before anything is kept: past a limit (the sequence, a key's
+// name, app, id, msg or title), a msg or title that doesn't decode or has a
+// control character, or an id outside the grammar, which would otherwise be
+// read as the root record. What it says of the state is not judged here.
 pub fn read(body: &str, length: usize) -> Option<Status> {
     if length > LONGEST {
+        return None;
+    }
+    let mut pairs = body.split(':').filter_map(|pair| pair.split_once('='));
+    if pairs.any(|(name, _)| name.trim().len() > KEY_LONGEST) {
+        return None;
+    }
+    // An app outside the character set is none; one past the limit is no
+    // report. kennel keeps nothing of it, so only the limit matters.
+    if field(body, "app").is_some_and(|app| app.len() > APP_LONGEST) {
+        return None;
+    }
+    if field(body, "id").is_some_and(|id| !id_ok(id)) {
         return None;
     }
     let msg = words(body, "msg", MSG_ENCODED, MSG_DECODED).ok()?;
@@ -257,6 +290,68 @@ mod tests {
         let long = report(&"word ".repeat(100)).unwrap();
         assert!(text::columns(&long) <= SHOWN);
         assert!(long.ends_with('…'));
+    }
+
+    #[test]
+    fn an_id_has_to_match_the_grammar_and_its_limits_or_the_report_is_ignored() {
+        let id = |id: &str| read_body(&format!("state=working:id={id}")).map(|s| s.id);
+        for ok in [
+            "a",
+            "build/test",
+            "us-east",
+            "a.b+c_d-e",
+            "A9/B8/C7",
+            &"a".repeat(32),
+            "a/b/c/d/e/f/g/h",
+        ] {
+            assert_eq!(id(ok).as_deref(), Some(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "/",
+            "a//b",
+            "/a",
+            "a/",
+            "a b",
+            "a=b",
+            "é",
+            "a*b",
+            &"a".repeat(33),
+            &"a".repeat(200),
+            "a/b/c/d/e/f/g/h/i",
+            // 5 segments of 32 and the slashes between them: 164 bytes.
+            &vec!["a".repeat(32); 5].join("/"),
+        ] {
+            assert_eq!(id(bad), None, "{bad}");
+        }
+        // 128 bytes is the most: three of 32 and one of 29 with 3 slashes.
+        let top = [
+            "a".repeat(32),
+            "a".repeat(32),
+            "a".repeat(32),
+            "a".repeat(29),
+        ]
+        .join("/");
+        assert_eq!(top.len(), 128);
+        assert!(id(&top).is_some());
+        assert_eq!(id(&format!("{top}a")), None);
+        // A malformed id never falls back to the root record.
+        assert_eq!(read_body("state=working:id=a b"), None);
+    }
+
+    #[test]
+    fn a_key_name_or_app_past_its_limit_discards_the_report() {
+        assert!(read_body("state=idle:abcdefghijklmnop=1").is_some());
+        assert_eq!(read_body("state=idle:abcdefghijklmnopq=1"), None);
+        // A pair with no "=" is malformed, skipped, whatever its length.
+        assert!(read_body("state=idle:abcdefghijklmnopqrstuvwxyz").is_some());
+        assert!(read_body(&format!("state=idle:app={}", "a".repeat(32))).is_some());
+        assert_eq!(
+            read_body(&format!("state=idle:app={}", "a".repeat(33))),
+            None
+        );
+        // Outside the character set is no app, not a bad report.
+        assert!(read_body("state=idle:app=a/b").is_some());
     }
 
     #[test]

@@ -50,7 +50,8 @@ users already. In it:
   `CODEX_HOME` pointed), and for a forked tab whose fork Claude hasn't
   written yet, the id of the session it was forked from; for a shell tab, the command a
   program in it reported to resume itself (OSC 7577, below), which holds the program's
-  arguments and folder as it sent them, so a file's name or a session id in it is stored;
+  arguments and folder as it sent them, so a file's name or a session id in it is stored,
+  and the folder the system saw the program in when it sent none;
   the pane it is in while the window
   is split, and the split's layout (each column's share of the width, where its two panes
   divide, and which pane had the keys); once you make a second workspace, each workspace's
@@ -395,19 +396,24 @@ belong to Claude and Codex.
   can never read your clipboard through Kennel. Settings › Terminal › “Let programs copy to the
   clipboard” turns this off, and then the text is dropped as it arrives.
 - **How a program in a shell tab says to resume it** (OSC 7577), such as Neovim naming the
-  session file it just saved. Each tab's first process gets a random token in
-  `OSC7577_TOKEN`, new at every start and never stored or logged, which a program signs its
-  report with, so text that is only printed in a tab (a file with `cat`, a remote host over
-  ssh) cannot make one. Kennel keeps the command (its arguments as the program sent them,
-  and its folder if it sent one) in `tabs.json`, for the program that sits nearest the
-  tab's own shell, until that program quits (a short moment after), says it need not be
-  resumed, or you close the tab. The next time Kennel starts that tab it runs the command
-  once, if the program is one it trusts (Neovim, Vim, Helix, lazygit, htop, btop, pi, opencode,
-  crush, Gemini, Codex or Claude; never ssh, a shell or sudo), and forgets it, so a failed
-  or crashing resume is never run again. Kennel asks the system for your processes to check
-  that the program that reported is yours and runs in that tab, and to see when it quits. Settings ›
-  Terminal › “Bring back programs that say how to resume” turns this off, and then nothing
-  is kept, and what was kept is deleted. As root Kennel keeps and runs nothing.
+  session file it just saved. The first process of each shell tab started while this is on
+  gets a random token in `OSC7577_TOKEN`, new at every start and never stored or logged, which
+  a program signs its report with, so text that is only printed in a tab (a file with `cat`, a
+  remote host over ssh) cannot make one. Claude, Codex and other agent tabs get none. Kennel
+  keeps the command (its arguments as the program sent them, its folder if it sent one, and
+  otherwise the folder the system said the program was in) in `tabs.json`, for the program that
+  sits nearest the tab's own shell, until that program quits (a short moment after), says it
+  need not be resumed, or you close the tab. The next time Kennel starts that tab it runs the
+  command once, forgetting it first so a failed or crashing resume is never run again, but only
+  if it is one it trusts: Neovim, Vim, Helix, lazygit, htop, btop, pi, opencode, crush, Gemini,
+  Codex or Claude, with no arguments or the one way each picks up where it was (`nvim -S file`,
+  `claude --resume id`), and when named by a path, only the file the name finds on your PATH or
+  one in a system folder. Never ssh, a shell, sudo, or a program with other arguments; those
+  are kept and not run. Kennel asks the system for your processes to check that the program
+  that reported is yours and runs in that tab, where it is, and to see when it quits. Settings
+  › Terminal › “Bring back programs that say how to resume” turns this off, and then nothing
+  is kept, and what was kept is deleted. As root, and on Windows for now, Kennel keeps and
+  runs nothing.
 - **Why a program in a tab waits on you** (OSC 7501's `kind` and `msg`): the one line a program
   sends when it asks for permission or an answer, shown in that tab's status tooltip while it
   waits. Anything that hides or reorders text is taken out of it first. It is kept in memory

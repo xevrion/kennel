@@ -352,7 +352,7 @@ while :; do sleep 1 & wait $!; done
                     ("READY".into(), ready.to_string_lossy().into_owned()),
                 ],
             };
-            let (pty, _events) = Pty::spawn(&launch, size).unwrap();
+            let (pty, _events) = Pty::spawn(&launch, size, false).unwrap();
             assert!(until(|| ready.exists()), "the stand-in agent never started");
             Some(Counter {
                 pty,

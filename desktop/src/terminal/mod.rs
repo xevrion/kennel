@@ -501,16 +501,19 @@ impl Focusable for TerminalView {
 
 impl TerminalView {
     // `listen` says which signs its status is read from when the program
-    // doesn't report it (kennel::signs::Listen::of).
+    // doesn't report it (kennel::signs::Listen::of). `resumes` says the tab
+    // keeps the reports of programs that say how to resume (resume.rs), so
+    // its first process is given the token to sign them with.
     pub fn spawn(
         launch: &Launch,
         listen: Listen,
+        resumes: bool,
         size: GridSize,
         colors: Colors,
         look: Look,
         cx: &mut App,
     ) -> Result<Entity<TerminalView>, String> {
-        let (pty, events) = Pty::spawn(launch, size)?;
+        let (pty, events) = Pty::spawn(launch, size, resumes)?;
         let quoting = Quoting::of(platform::SYSTEM, &launch.program);
         Ok(cx.new(|cx| {
             let mut view = TerminalView::new(pty, events, listen, size, colors, look, cx);
