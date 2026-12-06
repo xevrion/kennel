@@ -6,7 +6,7 @@ import { REPO } from "./sections";
 // desktop/packaging/release.sh and desktop/packaging/appimage/build.sh
 // write, so they change only if those do.
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 // The pill above the headline. Its text is one constant so it can be
 // changed in one place; it links to the release's notes on GitHub, which
