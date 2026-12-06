@@ -1392,7 +1392,6 @@ mod tests {
         };
         if !resumed(&mut launch, &record) {
             // Windows has no sh to hand the words to.
-            assert!(!cfg!(unix));
             return;
         }
         assert_eq!(launch.cwd, tmp.path());

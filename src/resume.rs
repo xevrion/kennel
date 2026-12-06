@@ -134,7 +134,7 @@ impl Record {
             && self
                 .cwd
                 .as_ref()
-                .is_none_or(|c| c.to_str().is_some_and(|c| path_ok(c)))
+                .is_none_or(|c| c.to_str().is_some_and(path_ok))
     }
 
     pub fn program(&self) -> &str {
