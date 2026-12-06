@@ -436,6 +436,9 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Fixed
 
+- A tab no longer inherits the resume token (`OSC7577_TOKEN`) of the outer terminal Kennel
+  was started from, so a program in it can't sign its reports with another terminal's token.
+
 - A tab's brake offers only the windows its account reports: an account that reports just a
   week gets “Stop at 20% of My Weekly Window” and no 5-hour brake that could never stop the
   tab, one with both gets both, and before Kennel has the account's figures the menu says the

@@ -34,7 +34,10 @@ const META_LIMIT: u64 = 1024 * 1024;
 // to the shell. The launcher's activation token (Wayland's
 // XDG_ACTIVATION_TOKEN, X11's DESKTOP_STARTUP_ID) was for kennel's own
 // window and is used up once it opens; a program in a tab that passed it on
-// would ask to come to the front with a stale one.
+// would ask to come to the front with a stale one. OSC7577_TOKEN is the
+// resume token of an outer terminal that speaks OSC 7577; the protocol says
+// a terminal must not pass on one from its own environment, or a program in
+// the tab would sign its reports with another terminal's token.
 const INHERITED: &[&str] = &[
     "TMUX",
     "TMUX_PANE",
@@ -57,6 +60,7 @@ const INHERITED: &[&str] = &[
     "KENNEL_TAB",
     "KENNEL_TAB_TOKEN",
     "KENNEL_SOCKET",
+    "OSC7577_TOKEN",
     "TERMINAL_EMULATOR",
     "XDG_ACTIVATION_TOKEN",
     "ZED_TERM",
@@ -1308,6 +1312,11 @@ mod tests {
         assert_eq!(cmd.get_env("TMUX"), None);
         assert_eq!(cmd.get_env("KENNEL").and_then(|v| v.to_str()), Some("1"));
         assert_eq!(cmd.get_cwd().and_then(|v| v.to_str()), Some("/tmp"));
+    }
+
+    #[test]
+    fn an_outer_terminals_resume_token_never_reaches_a_tab() {
+        assert!(inherited("OSC7577_TOKEN"));
     }
 
     #[test]
