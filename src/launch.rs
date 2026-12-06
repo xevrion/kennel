@@ -37,7 +37,8 @@ const META_LIMIT: u64 = 1024 * 1024;
 // would ask to come to the front with a stale one. OSC7577_TOKEN is the
 // resume token of an outer terminal that speaks OSC 7577; the protocol says
 // a terminal must not pass on one from its own environment, or a program in
-// the tab would sign its reports with another terminal's token.
+// the tab would sign its reports with another terminal's token. A tab that
+// keeps resumes gets one of its own (resume.rs).
 const INHERITED: &[&str] = &[
     "TMUX",
     "TMUX_PANE",
@@ -366,6 +367,35 @@ fn agent_launch(words: Vec<String>, cwd: &Path, home: &Path) -> Launch {
     let args: Vec<String> = words.collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     launch(&program, &args, cwd)
+}
+
+// Starts a shell tab as the program that reported how to resume itself, in
+// the folder it reported (OSC 7577): sh runs it with each word of argv as an
+// argument, never as shell text, then becomes the tab's shell, so the tab
+// goes on as a shell when the program quits (platform::run_then_shell). False,
+// and `launch` as it was, where that can't be done: no sh to do it (Windows),
+// a program that isn't there, a folder that is gone, which the program said
+// matters to it. The program is looked for on kennel's own PATH, which has
+// the login shell's variables on a Mac, not on the PATH an interactive
+// shell's rc files make.
+pub fn resumed(launch: &mut Launch, record: &crate::resume::Record) -> bool {
+    let program = record.program();
+    if platform::names_a_path(program) && !platform::is_program(Path::new(program)) {
+        return false;
+    }
+    if record.cwd.as_ref().is_some_and(|cwd| !cwd.is_dir()) {
+        return false;
+    }
+    let shell = (&launch.program, &launch.args);
+    let Some((program, args)) = platform::run_then_shell(shell.0, shell.1, &record.argv) else {
+        return false;
+    };
+    launch.program = program;
+    launch.args = args;
+    if let Some(cwd) = &record.cwd {
+        launch.cwd = cwd.clone();
+    }
+    true
 }
 
 pub fn spawn_error(program: &str, err: &str) -> String {
@@ -1056,6 +1086,7 @@ mod tests {
     fn spec(cwd: &Path, agent: Option<&str>) -> TabSpec {
         TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: cwd.into(),
             provider: Provider::Shell,
@@ -1332,6 +1363,72 @@ mod tests {
         for key in ["HOME", "PATH", "TERM", "COLORTERM", "GHOST"] {
             assert!(!inherited(key), "{key}");
         }
+    }
+
+    #[test]
+    fn an_outer_terminals_resume_token_never_reaches_a_tab() {
+        assert!(inherited(crate::resume::TOKEN_VAR));
+        let keys = vec![crate::resume::TOKEN_VAR.to_string(), "HOME".to_string()];
+        assert_eq!(outer(&keys), vec![&keys[0]]);
+    }
+
+    // The words of a record reach the program as they are, in the folder it
+    // reported, and the shell comes after it. A shell that is echo and a
+    // program that is printf show what each got.
+    #[test]
+    fn a_resumed_program_gets_its_words_as_arguments_and_then_the_shell_runs() {
+        let tmp = TempDir::new().unwrap();
+        let record = crate::resume::Record {
+            argv: ["printf", "%s|", "$(touch pwned)", "a b;c", "`id`", ""]
+                .map(String::from)
+                .to_vec(),
+            cwd: Some(tmp.path().to_path_buf()),
+        };
+        let mut launch = Launch {
+            program: "/bin/echo".into(),
+            args: vec!["-done".into()],
+            cwd: "/".into(),
+            env: vec![("KEEP".into(), "1".into())],
+        };
+        if !resumed(&mut launch, &record) {
+            // Windows has no sh to hand the words to.
+            assert!(!cfg!(unix));
+            return;
+        }
+        assert_eq!(launch.cwd, tmp.path());
+        assert_eq!(launch.env, vec![("KEEP".to_string(), "1".to_string())]);
+        let out = std::process::Command::new(&launch.program)
+            .args(&launch.args)
+            .current_dir(&launch.cwd)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "$(touch pwned)|a b;c|`id`||-done\n"
+        );
+        assert!(!tmp.path().join("pwned").exists());
+    }
+
+    #[test]
+    fn a_program_that_is_gone_or_a_folder_that_is_gone_is_not_resumed() {
+        let tmp = TempDir::new().unwrap();
+        let shell = Launch {
+            program: "/bin/zsh".into(),
+            args: vec!["-l".into()],
+            cwd: tmp.path().into(),
+            env: Vec::new(),
+        };
+        let record = |argv: &[&str], cwd: Option<PathBuf>| crate::resume::Record {
+            argv: argv.iter().map(|a| a.to_string()).collect(),
+            cwd,
+        };
+        let mut launch = shell.clone();
+        let there = record(&["/no/such/folder/nvim"], None);
+        assert!(!resumed(&mut launch, &there));
+        let gone = record(&["nvim"], Some(tmp.path().join("deleted")));
+        assert!(!resumed(&mut launch, &gone));
+        // Neither touched the command the tab starts with.
+        assert_eq!(launch, shell);
     }
 
     #[test]

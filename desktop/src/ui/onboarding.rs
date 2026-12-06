@@ -2052,6 +2052,7 @@ mod tests {
     fn spec(provider: Provider, agent: Option<&str>, brake: Option<u8>) -> TabSpec {
         TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider,

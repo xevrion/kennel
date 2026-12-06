@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::folders::{self, Folder};
 use crate::platform;
 use crate::provider::Provider;
+use crate::resume::Record;
 use crate::spaces::{self, Space};
 
 const VERSION: u64 = 1;
@@ -104,6 +105,17 @@ pub struct TabSpec {
         deserialize_with = "lenient_account"
     )]
     pub chosen_account: Option<PathBuf>,
+    // How to bring back the program that reported how to resume itself in
+    // this shell tab (OSC 7577, see resume.rs), which kennel runs once when
+    // it starts the tab again. It may hold the program's arguments, so
+    // PRIVACY.md says so. A kennel from before it drops it when it saves; a
+    // record that would not pass what a report must hold loads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_resume"
+    )]
+    pub resume: Option<Record>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +279,17 @@ fn lenient_account<'de, D: serde::Deserializer<'de>>(
         .and_then(|v| v.as_str().map(str::trim).map(str::to_string))
         .filter(|s| crate::accounts::usable(s))
         .map(PathBuf::from))
+}
+
+// A record a hand edit may have broken or filled with what no report could
+// hold: it is run later, so it is checked again, and is none if it fails.
+fn lenient_resume<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Record>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .and_then(|v| serde_json::from_value::<Record>(v).ok())
+        .filter(Record::usable))
 }
 
 fn lenient_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
@@ -824,6 +847,7 @@ mod tests {
             tabs: vec![
                 TabSpec {
                     chosen_account: None,
+                    resume: None,
                     name: Some("psdlift".into()),
                     cwd: "/home/me/Coding/psdlift".into(),
                     provider: Provider::Claude,
@@ -843,6 +867,7 @@ mod tests {
                 },
                 TabSpec {
                     chosen_account: None,
+                    resume: None,
                     name: None,
                     cwd: "/home/me/os-lab".into(),
                     provider: Provider::Codex,
@@ -1013,6 +1038,56 @@ mod tests {
         let (loaded, _) = load(tmp.path());
         assert_eq!(loaded.tabs[0], state.tabs[1]);
         assert_eq!(loaded.active, 0);
+    }
+
+    #[test]
+    fn a_resume_record_round_trips_and_older_files_load_without_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        state.tabs[0].resume = Some(Record {
+            argv: vec!["nvim".into(), "-S".into(), "/s/1.vim".into()],
+            cwd: Some("/home/me/Coding/psdlift".into()),
+        });
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            value["tabs"][0]["resume"],
+            serde_json::json!({"argv":["nvim","-S","/s/1.vim"],"cwd":"/home/me/Coding/psdlift"})
+        );
+        assert!(!value["tabs"][1].as_object().unwrap().contains_key("resume"));
+        assert_eq!(load(tmp.path()), (state, None));
+        // Written before resuming: every tab loads with none.
+        let old = r#"{"version":1,"active":0,"tabs":[{"name":null,"cwd":"/a","provider":"shell","session":null}]}"#;
+        fs::write(tmp.path().join(FILE), old).unwrap();
+        let (loaded, warning) = load(tmp.path());
+        assert_eq!((loaded.tabs[0].resume.clone(), warning), (None, None));
+        // What no report could hold is none, and the file still loads: it
+        // would otherwise be run later.
+        let odds = [
+            "null",
+            "5",
+            r#""nvim""#,
+            r#"{}"#,
+            r#"{"argv":[]}"#,
+            r#"{"argv":["./run.sh"]}"#,
+            r#"{"argv":["nvim","a\nb"]}"#,
+            r#"{"argv":["nvim"],"cwd":"rel"}"#,
+            r#"{"argv":[1]}"#,
+        ];
+        for odd in odds {
+            let text = old.replace(
+                r#""session":null"#,
+                &format!(r#""session":null,"resume":{odd}"#),
+            );
+            fs::write(tmp.path().join(FILE), text).unwrap();
+            let (loaded, warning) = load(tmp.path());
+            assert_eq!(
+                (loaded.tabs[0].resume.clone(), warning),
+                (None, None),
+                "{odd}"
+            );
+        }
     }
 
     #[test]

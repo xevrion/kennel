@@ -1091,6 +1091,7 @@ mod tests {
             pane: None,
             account: None,
             chosen_account: None,
+            resume: None,
         }
     }
 
@@ -1931,6 +1932,7 @@ mod tests {
         TabSpec {
             provider: Provider::Claude,
             chosen_account: chosen.map(PathBuf::from),
+            resume: None,
             ..tab("t", folder)
         }
     }

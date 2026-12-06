@@ -1889,6 +1889,7 @@ mod tests {
         ];
         let tab = TabSpec {
             chosen_account: None,
+            resume: None,
             name: Some("parser work".into()),
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,
@@ -1951,6 +1952,7 @@ mod tests {
         );
         let tab = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,
@@ -2062,6 +2064,7 @@ mod tests {
         let list = [session("s1", "fix the parser"), session("s2", "write docs")];
         let mut tab = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,
@@ -2115,6 +2118,7 @@ mod tests {
         assert_eq!(filter(&list, &k, ""), [Item::Session(0), Item::Session(1)]);
         let tab = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,

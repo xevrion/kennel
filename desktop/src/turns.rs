@@ -533,6 +533,7 @@ mod tests {
     fn only_agents_at_work_or_waiting_count_as_mid_turn() {
         let spec = |provider, session: Option<&str>, agent: Option<&str>| TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/w".into(),
             provider,
@@ -625,6 +626,7 @@ mod tests {
     fn claude(session: &str) -> TabSpec {
         TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/w".into(),
             provider: Provider::Claude,

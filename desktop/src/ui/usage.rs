@@ -1783,6 +1783,7 @@ mod tests {
     fn a_report_counts_only_for_a_bridged_claude_run_on_its_started_account() {
         let spec = |provider, agent: Option<&str>| TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider,

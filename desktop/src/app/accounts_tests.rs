@@ -17,6 +17,7 @@ fn kennel_at(home: &Path) -> Kennel {
 fn spec(name: &str, cwd: &Path) -> TabSpec {
     TabSpec {
         chosen_account: None,
+        resume: None,
         name: Some(name.to_string()),
         cwd: cwd.to_path_buf(),
         provider: Provider::Shell,

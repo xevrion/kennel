@@ -85,6 +85,7 @@ mod tests {
         for n in 0..tabs {
             let spec = TabSpec {
                 chosen_account: None,
+                resume: None,
                 name: Some(format!("tab{n}")),
                 cwd: format!("/home/me/tab{n}").into(),
                 provider: Provider::Claude,

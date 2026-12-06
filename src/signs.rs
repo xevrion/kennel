@@ -16,7 +16,9 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
+use crate::program_status::Said;
 use crate::provider::Provider;
+use crate::resume::Verdict;
 use crate::state::TabSpec;
 use crate::term::{Activity, ActivityScan, Ended};
 
@@ -329,6 +331,8 @@ pub struct Reader {
     first_report: Option<Activity>,
     // Whether the program's own turn waited on you, as last told.
     asks: bool,
+    // What the program said about its wait, as last told.
+    said: Option<Said>,
 }
 
 impl Reader {
@@ -339,7 +343,30 @@ impl Reader {
             told: (Activity::Idle, None),
             first_report: None,
             asks: false,
+            said: None,
         }
+    }
+
+    // The tab's OSC7577_TOKEN, which its first process was started with:
+    // what it reports to resume itself is read with it (resume.rs).
+    pub fn set_token(&mut self, token: &str) {
+        self.signs.scan.set_token(token);
+    }
+
+    // What the program's reports to resume itself came to since last asked.
+    pub fn take_resumes(&mut self) -> Vec<Verdict> {
+        self.signs.scan.take_resumes()
+    }
+
+    // What a program that waits on you said about why (OSC 7501's kind and
+    // msg), once each time it changed: None inside when it said nothing.
+    pub fn take_said(&mut self) -> Option<Option<Said>> {
+        let now = self.signs.scan.said().cloned();
+        if now == self.said {
+            return None;
+        }
+        self.said = now.clone();
+        Some(now)
     }
 
     // kennel sent the program something at `now`: keys, a paste, a click,
@@ -386,6 +413,11 @@ impl Reader {
 
     pub fn deadline(&self) -> Option<Instant> {
         self.signs.deadline()
+    }
+
+    // What the program said about the wait that blocks the tab.
+    pub fn said(&self) -> Option<&Said> {
+        self.signs.scan.said()
     }
 
     // Whether the program has said what it is doing itself at all.
@@ -855,6 +887,58 @@ mod tests {
     }
 
     #[test]
+    fn why_a_program_waits_is_told_once_each_time_it_changes() {
+        let t0 = Instant::now();
+        let mut reader = Reader::new(Listen::Reports);
+        let report = |body: &str| format!("\x1b]7501;{body}\x07").into_bytes();
+        assert_eq!(reader.take_said(), None);
+        reader.output(&report("state=working"), 0, t0);
+        assert_eq!(reader.take_said(), None);
+        reader.output(
+            &report("state=blocked:kind=permission:msg=UnVuIGdpdCBwdXNo"),
+            0,
+            t0,
+        );
+        let said = reader.take_said().unwrap().unwrap();
+        assert_eq!(said.words(), "Waiting for permission: Run git push");
+        assert_eq!(reader.said(), Some(&said));
+        assert_eq!(reader.take_said(), None);
+        // The same words again tell nothing; others do.
+        reader.output(
+            &report("state=blocked:kind=permission:msg=UnVuIGdpdCBwdXNo"),
+            0,
+            t0,
+        );
+        assert_eq!(reader.take_said(), None);
+        reader.output(&report("state=blocked:kind=auth"), 0, t0);
+        let said = reader.take_said().unwrap().unwrap();
+        assert_eq!(said.words(), "Waiting for a login");
+        // Answered: it says nothing any more, which is told too.
+        reader.output(&report("state=working"), 0, t0);
+        assert_eq!(reader.take_said(), Some(None));
+        assert_eq!(reader.said(), None);
+    }
+
+    #[test]
+    fn what_a_program_reports_to_resume_comes_out_of_the_reader() {
+        let t0 = Instant::now();
+        let mut reader = Reader::new(Listen::Notices);
+        let token = "dummy-token-replace-me";
+        let time = crate::resume::unix_now();
+        let pairs = format!("pid=4:time={time}:argv=bnZpbQ==");
+        let report = format!(
+            "\x1b]7577;{pairs}:mac={}\x07",
+            crate::resume::mac(&pairs, token)
+        );
+        reader.output(report.as_bytes(), 0, t0);
+        assert_eq!(reader.take_resumes(), vec![]);
+        reader.set_token(token);
+        reader.output(report.as_bytes(), 0, t0);
+        assert_eq!(reader.take_resumes().len(), 1);
+        assert_eq!(reader.take_resumes(), vec![]);
+    }
+
+    #[test]
     fn a_turn_that_answered_is_over_while_a_background_agent_works_on() {
         let t0 = Instant::now();
         let mut reader = Reader::new(Listen::Reports);
@@ -922,6 +1006,7 @@ mod tests {
     fn claude_and_codex_tabs_listen_only_to_their_reports() {
         let spec = |provider, agent: Option<&str>| TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: PathBuf::from("/p"),
             provider,

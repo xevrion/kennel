@@ -1372,6 +1372,7 @@ mod tests {
     fn tab(id: u64, provider: Provider, agent: Option<&str>) -> Tab {
         let spec = kennel::state::TabSpec {
             chosen_account: None,
+            resume: None,
             name: Some(format!("tab {id}")),
             cwd: "/tmp".into(),
             provider,

@@ -309,6 +309,7 @@ mod tests {
     fn tab(provider: Provider, agent: Option<&str>, session: Option<&str>) -> Tab {
         let spec = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider,

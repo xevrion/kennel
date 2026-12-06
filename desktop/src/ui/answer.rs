@@ -302,6 +302,7 @@ mod tests {
     fn spec(provider: Provider, session: Option<&str>) -> TabSpec {
         TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/".into(),
             provider,

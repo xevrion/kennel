@@ -367,6 +367,7 @@ mod tests {
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let spec = TabSpec {
             chosen_account: None,
+            resume: None,
             name: Some("api".into()),
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,

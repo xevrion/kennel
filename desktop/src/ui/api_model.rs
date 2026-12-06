@@ -209,6 +209,7 @@ mod tests {
         for name in names {
             let spec = TabSpec {
                 chosen_account: None,
+                resume: None,
                 name: Some(name.to_string()),
                 cwd: format!("/home/me/{name}").into(),
                 provider: Provider::Claude,

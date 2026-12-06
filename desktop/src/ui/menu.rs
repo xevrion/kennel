@@ -3053,6 +3053,7 @@ mod tests {
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let shell = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/".into(),
             provider: Provider::Shell,
@@ -3115,6 +3116,7 @@ mod tests {
         let index = kennel.insert(
             TabSpec {
                 chosen_account: None,
+                resume: None,
                 name: None,
                 cwd: "/".into(),
                 provider: Provider::Claude,
@@ -3246,6 +3248,7 @@ mod tests {
             pane: None,
             account: None,
             chosen_account: None,
+            resume: None,
         };
         kennel.insert(shell, None);
         let entries = tab_entries(&kennel, 0, true);
@@ -3276,6 +3279,7 @@ mod tests {
             pane: None,
             account: None,
             chosen_account: None,
+            resume: None,
         };
         let claude = kennel.insert(spec(Provider::Claude, None), None);
         let shell = kennel.insert(spec(Provider::Shell, None), None);
@@ -3312,6 +3316,7 @@ mod tests {
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let shell = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/".into(),
             provider: Provider::Shell,
@@ -3365,6 +3370,7 @@ mod tests {
         let index = kennel.insert(
             TabSpec {
                 chosen_account: None,
+                resume: None,
                 name: None,
                 cwd: cwd.clone(),
                 provider: Provider::Shell,
@@ -3410,6 +3416,7 @@ mod tests {
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let spec = |provider, agent: Option<&str>| TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: "/".into(),
             provider,
@@ -3486,6 +3493,7 @@ mod tests {
         // A tab whose pick an older kennel dropped.
         let spec = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: home.clone(),
             provider: Provider::Claude,

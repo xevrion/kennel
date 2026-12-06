@@ -104,6 +104,7 @@ mod tests {
         Closed {
             tab: TabSpec {
                 chosen_account: None,
+                resume: None,
                 name: Some(name.into()),
                 cwd: "/".into(),
                 provider: Provider::Claude,

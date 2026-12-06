@@ -8,6 +8,7 @@ use std::fs;
 fn spec(name: &str, cwd: &Path, provider: Provider, session: Option<String>) -> TabSpec {
     TabSpec {
         chosen_account: None,
+        resume: None,
         name: Some(name.to_string()),
         cwd: cwd.to_path_buf(),
         provider,

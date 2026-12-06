@@ -728,6 +728,7 @@ mod tests {
             pane: None,
             account: None,
             chosen_account: None,
+            resume: None,
         }
     }
 

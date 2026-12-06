@@ -818,6 +818,7 @@ impl Workspace {
         let picked = self.new_tab_account.take();
         let mut spec = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd,
             provider,
@@ -914,6 +915,7 @@ impl Workspace {
         let opening = self.kennel.place_for(session, wanted);
         let spec = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: session.cwd.clone(),
             provider: session.provider,
@@ -1325,6 +1327,7 @@ pub(super) fn opened(open: Open, program: Program, folder: Option<String>) -> Op
     };
     let spec = TabSpec {
         chosen_account: None,
+        resume: None,
         name: open.name,
         cwd: open.dir,
         provider,
@@ -1653,6 +1656,7 @@ mod tests {
             7,
             TabSpec {
                 chosen_account: None,
+                resume: None,
                 name: None,
                 cwd: PathBuf::from("/p"),
                 provider: kennel::provider::Provider::Claude,
@@ -1697,6 +1701,7 @@ mod tests {
                 7,
                 TabSpec {
                     chosen_account: None,
+                    resume: None,
                     name: None,
                     cwd: PathBuf::from("/p"),
                     provider,
@@ -1936,6 +1941,7 @@ mod tests {
         let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let spec = |name: &str| TabSpec {
             chosen_account: None,
+            resume: None,
             name: Some(name.to_string()),
             cwd: format!("/home/me/{name}").into(),
             provider: kennel::provider::Provider::Shell,

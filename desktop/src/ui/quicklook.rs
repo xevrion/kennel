@@ -312,6 +312,7 @@ impl Workspace {
             .unwrap_or_default();
         let spec = TabSpec {
             chosen_account: None,
+            resume: None,
             name: Some(fit(&format!("{editor} {file}"), 40)),
             cwd: tab.spec.cwd.clone(),
             provider: Provider::Shell,

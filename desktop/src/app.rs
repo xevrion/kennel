@@ -2557,6 +2557,7 @@ impl Kennel {
             let opening = self.place_for(session, None);
             let spec = TabSpec {
                 chosen_account: None,
+                resume: None,
                 name: None,
                 cwd: session.cwd.clone(),
                 provider: session.provider,
@@ -2607,6 +2608,9 @@ impl Kennel {
         // Its saved screen goes with the tab: reopening starts it again
         // at once, so the screen would never show.
         spec.screen = None;
+        // So does what it would have resumed: closing the tab ends that
+        // (OSC 7577), and a reopened tab starts as a plain shell.
+        spec.resume = None;
         // Reopening brings it back to its workspace, named outright since
         // the first one may be another by then, and into the focused pane.
         // With only Main there is nothing to name, and closed.json reads as
@@ -3037,6 +3041,7 @@ impl Kennel {
         let opening = self.place_for(session, wanted);
         let spec = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: session.cwd.clone(),
             provider: Provider::Claude,
@@ -3076,6 +3081,7 @@ impl Kennel {
         let opening = self.place_for(session, wanted);
         let spec = TabSpec {
             chosen_account: None,
+            resume: None,
             name: None,
             cwd: session.cwd.clone(),
             provider: Provider::Claude,
@@ -4849,6 +4855,7 @@ mod tests {
     fn spec(name: &str) -> TabSpec {
         TabSpec {
             chosen_account: None,
+            resume: None,
             name: Some(name.to_string()),
             cwd: format!("/home/me/{name}").into(),
             provider: Provider::Shell,
