@@ -35,7 +35,7 @@ jobs:
   appimage:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download the release
         env:
           VERSION: ${{ inputs.version }}
@@ -83,7 +83,7 @@ jobs:
           test -f squashfs-root/kennel.desktop
           test -f squashfs-root/.DirIcon
           grep -qx "X-AppImage-Version=$VERSION" squashfs-root/kennel.desktop
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: appimage
           path: dist/*.AppImage
@@ -95,7 +95,7 @@ jobs:
     needs: appimage
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: appimage
           path: dist
@@ -121,7 +121,7 @@ jobs:
           colours=$(identify -format '%k' appimage.png)
           echo "$colours colours on the screen"
           [ "$colours" -gt 16 ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: appimage-screenshot
@@ -130,7 +130,7 @@ jobs:
   nix:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Nix
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix-install" https://releases.nixos.org/nix/nix-2.35.2/install
@@ -195,7 +195,7 @@ jobs:
           colours=$(identify -format '%k' nix.png)
           echo "$colours colours on the screen"
           [ "$colours" -gt 16 ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: nix-screenshot
